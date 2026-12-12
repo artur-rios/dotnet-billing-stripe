@@ -10,6 +10,11 @@ Checkout Sessions, subscriptions, the customer portal, prices and webhooks. An a
 `ArturRios.Billing` registers this package at start-up to sell through Stripe, under either merchant
 model Stripe offers.
 
+The repository's second package, **`ArturRios.Billing.Stripe.Gateway`**, implements
+`ArturRios.Billing.Gateway`'s `IPaymentGateway` with Stripe's PaymentIntents, SetupIntents, the Payment
+Element, off-session charges, refunds, disputes and Pix. A billing engine, Moneta first, registers it to
+move money through Stripe while keeping subscriptions, schedules and retries itself. It is built first.
+
 ### 1.2 Scope
 
 **In scope:**
@@ -26,6 +31,10 @@ model Stripe offers.
 - The app's reference and its proof carried in Stripe metadata.
 - A README for setting up Stripe in test mode and live, registering the webhook endpoint, and
   understanding each merchant model.
+- In the gateway package: taking a card with the Payment Element and confirming it on the server, to
+  pay, pay and save, or save; charging saved cards off-session; Pix; refunds; reading payments; removing
+  saved cards; reading Stripe's events as gateway notifications; one account from settings, or one per
+  seller through a factory; and refusing to charge a Brazilian card in anything but BRL.
 
 **Out of scope:**
 
@@ -35,6 +44,9 @@ model Stripe offers.
   and the filing stays the owner's.
 - The apps' terms of service and refund policy, which differ between the two models.
 - Checking whether a seller is eligible for Managed Payments: Stripe decides that.
+- In the gateway: subscriptions, schedules, retries, dunning and receipts, which Moneta holds; Pix
+  Automático, which Stripe does not offer to Brazilian accounts; and the payment page itself, which is
+  Moneta's.
 
 ### 1.3 Definitions and Acronyms
 
@@ -90,6 +102,8 @@ provider by configuration.
 | The apps' customers | Payers | Being charged what the checkout showed, with coupons and quantities applied. |
 | Stripe | External payment provider | Receives the calls and sends the webhooks; decides Managed Payments eligibility. |
 | The other provider packages (Paddle, Polar) | Siblings | Behaving alike, as checked by the shared conformance kit. |
+| Moneta, the owner's billing engine | Consumer of the gateway package | Charging cards and Pix through Stripe per seller account, with outcomes it can retry safely. |
+| The owner as seller | An individual on a Stripe Brasil account | Selling in BRL to Brazil and USD elsewhere, with no Brazilian card charged in USD. |
 
 ---
 
@@ -108,6 +122,12 @@ C4Context
     Rel(pkg, core, "Implements")
     Rel(pkg, stripe, "Calls the API")
     Rel(stripe, app, "Sends webhooks, which the app passes to ReadWebhook")
+    System_Ext(engine, "Billing engine", "Moneta, coding against IPaymentGateway")
+    System(gwp, "ArturRios.Billing.Stripe.Gateway", "IPaymentGateway over Stripe, through Stripe.net")
+    System_Ext(gwc, "ArturRios.Billing.Gateway", "The payment-gateway contract")
+    Rel(engine, gwp, "Registers, creates per account, and calls")
+    Rel(gwp, gwc, "Implements")
+    Rel(gwp, stripe, "Calls the API")
 ```
 
 ---
@@ -121,8 +141,14 @@ C4Context
 | F-03 | Checkouts | Start subscription and purchase checkouts in either style and either merchant model, with quantities and coupons; read and cancel them. |
 | F-04 | Subscription management | Change a subscription's plan or quantity, cancel it, read whether it is canceled, and map its status to the neutral states. |
 | F-05 | Customer portal | Open Stripe's billing portal for a customer. |
-| F-06 | Prices | Read the amount and currency of every mapped price. |
+| F-06 | Prices | Read every mapped price's amount in each of its currencies. |
 | F-07 | Webhook reading | Authenticate a webhook against `now`, and read subscriptions and one-off purchases from it, with the verified reference. |
+| F-08 | Gateway registration and results | Register the gateway from settings or per account through a factory, check the keys, and turn every Stripe answer into Succeeded, Declined, NeedsCustomer or Unavailable, never throwing or logging secrets. |
+| F-09 | Card entry and confirmation | Give the Payment Element what it needs, and confirm the typed card on the server to pay, pay and save, or save, refusing Brazilian cards outside BRL. |
+| F-10 | Saved methods and payments | Charge saved cards off-session, read payments, and remove saved cards. |
+| F-11 | Pix *(later release)* | Start a Pix payment and answer its QR code. |
+| F-12 | Refunds | Refund a payment, whole or in part. |
+| F-13 | Gateway notifications | Verify Stripe's events against `now` and read them as neutral gateway events. |
 
 ---
 
@@ -187,6 +213,9 @@ cryptographically instead — the webhook signature, the reference proof and the
   names, works only through Checkout, and is open only to the sellers and products Stripe lists; the
   package does not check eligibility.
 - Tests never use live keys; manual tests use test mode.
+- The gateway charges a Brazilian card only in BRL, checking the card's country itself before Stripe
+  is asked to charge it.
+- The gateway's reference travels unsigned in metadata; notifications are trusted by their signature.
 - The core's business rules (`ArturRios.Billing`'s `docs/initial/Business Rules.md`) all apply.
 
 ---
@@ -198,5 +227,7 @@ cryptographically instead — the webhook signature, the reference proof and the
 - No public member of the package exposes a Stripe.net type.
 - The package passes the `ArturRios.Billing.Testing` conformance kit under both merchant models.
 - Every use case's main flow and alternative flows have passing tests.
+- The gateway package passes the kit's gateway suites, and its by-hand run against Stripe's test mode
+  passes before each release.
 - `0.1.0` is published on nuget.org with every feature above, and the README covers setup in test and
   live mode, the webhook endpoint, and both merchant models with Managed Payments' limits.

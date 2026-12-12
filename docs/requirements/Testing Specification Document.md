@@ -29,7 +29,11 @@ is defined in the [Development Workflow Document](Development%20Workflow%20Docum
    answers, so a test proves the package works with the library as shipped. Webhooks are signed with
    Stripe.net's own `EventUtility.GenerateSignatureHeader` at a timestamp the test chooses.
 5. **Conformance, twice.** The `ArturRios.Billing.Testing` suite runs against this package once per
-   merchant model, `direct` and `managed`.
+   merchant model, `direct` and `managed`; its gateway suites run against the gateway package.
+7. **The gateway the same way.** The gateway package is tested through `StripePaymentGateway` and its
+   factory, registered as an engine registers them, against its own stub of Stripe's API, with recorded
+   confirmation tokens, PaymentIntents, SetupIntents, PaymentMethods, refunds and events. A Brazilian
+   test card is a recorded token whose card country is `BR`.
 6. **Same pattern every time.** The workflow in §8 is applied identically to every use case.
 
 ## 3. What to test for each use case
@@ -43,6 +47,12 @@ is defined in the [Development Workflow Document](Development%20Workflow%20Docum
 | Webhook reading (UC-11) | Unit | `tests/Webhooks/` |
 | Result mapping and logging (FR-CA) | Unit | `tests/Calls/`, plus the conformance runs |
 | Conformance to the contract | Unit (conformance kit) | `tests/Conformance/` |
+| Gateway registration, factory and results (UC-12, FR-GR) | Unit | `tests/ArturRios.Billing.Stripe.Gateway.Tests/Registration/`, `Calls/` |
+| Card entry and confirmation (UC-13) | Unit | `…Gateway.Tests/Cards/` |
+| Saved cards and payments (UC-14, UC-17) | Unit | `…Gateway.Tests/SavedMethods/`, `Payments/` |
+| Pix (UC-15, later release) and refunds (UC-16) | Unit | `…Gateway.Tests/Pix/`, `Refunds/` |
+| Gateway notifications (UC-18) | Unit | `…Gateway.Tests/Notifications/` |
+| Conformance to the gateway contract | Unit (the kit's gateway suites) | `…Gateway.Tests/Conformance/` |
 
 Deliberately **not** tested on their own: the neutral records of `ArturRios.Billing` (tested in that
 package), Stripe.net's own behavior, and plain data holders with no logic, such as `StripeOptions`'
@@ -53,9 +63,8 @@ properties.
 The test tree mirrors the package's feature folders; a production type `X` is tested by `XTests`.
 
 ```
-src/
-├── ArturRios.Billing.Stripe.sln
-├── ArturRios.Billing.Stripe.csproj
+src/ArturRios.Billing.Stripe.sln
+src/ArturRios.Billing.Stripe/            ArturRios.Billing.Stripe.csproj
 ├── Registration/        StripeBillingRegistration, StripeOptions
 ├── Checkouts/
 ├── Subscriptions/
@@ -63,8 +72,7 @@ src/
 ├── Prices/
 ├── Webhooks/            StripeWebhookReader
 └── Calls/               the Stripe gateway and result mapping
-tests/
-├── ArturRios.Billing.Stripe.Tests.csproj
+tests/ArturRios.Billing.Stripe.Tests/    ArturRios.Billing.Stripe.Tests.csproj
 ├── Registration/        StripeBillingRegistrationTests, StripeOptionsTests
 ├── Checkouts/           CreateCheckoutTests, CheckoutStateTests, CancelCheckoutTests
 ├── Subscriptions/       ChangePlanTests, ChangeQuantityTests, CancelSubscriptionTests, SubscriptionStateTests
@@ -74,6 +82,29 @@ tests/
 ├── Calls/               StripeCallResultTests, StripeHttpLoggingTests
 ├── Conformance/         DirectModelConformanceTests, ManagedModelConformanceTests
 └── Support/             StripeStub, StripeEvents (recorded payloads), StripeSettings
+```
+
+The gateway package has its own project and test project, one folder per project (the Operations
+Document §2.3):
+
+```
+src/ArturRios.Billing.Stripe.Gateway/
+├── Registration/        StripeGatewayRegistration, StripeGatewaySettings, StripePaymentGatewayFactory
+├── Calls/               result mapping and logging
+├── Cards/  SavedMethods/  Payments/  Pix/  Refunds/
+├── Notifications/       StripeNotificationReader
+└── StripePaymentGateway.cs
+tests/ArturRios.Billing.Stripe.Gateway.Tests/
+├── Registration/        StripeGatewayRegistrationTests, StripePaymentGatewayFactoryTests
+├── Calls/               StripeGatewayResultTests, StripeGatewayLoggingTests
+├── Cards/               PrepareCardEntryTests, ConfirmCardTests
+├── SavedMethods/        ChargeSavedMethodTests, RemoveSavedMethodTests
+├── Payments/            GetPaymentTests
+├── Pix/                 StartPixPaymentTests
+├── Refunds/             RefundTests
+├── Notifications/       StripeNotificationReaderTests
+├── Conformance/         StripeGatewayConformanceTests, StripeGatewayNotificationConformanceTests
+└── Support/             StripeGatewayStub, recorded payloads, the fixture
 ```
 
 ## 5. Naming & structure
@@ -159,10 +190,26 @@ prefix and settings, and the merchant model), the `StripeStub`, a webhook signer
 | Checkout statuses | `open`, `complete` with `paid`, `no_payment_required` or `unpaid`, `expired`, each with its neutral state (FR-CK-20) |
 | Webhook tolerance | 300 seconds |
 
+The gateway package's `StripeGatewayConformanceTests` and `StripeGatewayNotificationConformanceTests`
+derive `PaymentGatewayConformance<TFixture>` and `GatewayNotificationConformance<TFixture>` with this
+declaration:
+
+| Capability | Declared value |
+| --- | --- |
+| Company | `stripe` |
+| Currencies | `BRL`, `USD` |
+| Method interfaces | `ICardGateway` (`IPixGateway` joins in the later release that takes Pix) |
+| Idempotency keys passed to the company | Yes |
+| Issuing country reported | Yes, from the card preview and the saved card |
+| Notifications verified by | Signature (`Stripe-Signature`), 300-second tolerance |
+| Notification kinds | The events of BR-34, each with its neutral type; `customer.created` as the unmapped kind |
+| Factory credentials | `api_key`, `publishable_key`, `webhook_secret`, `currencies` |
+
 ### 7.2 External dependencies
 
 None: the kit drives the same stub the unit tests use. Stripe's test mode is used only for manual
-checks before a release, never by the suite.
+checks before a release, never by the suite. For the gateway, those checks are the release checklist's
+run of FR-GR-21, with the Stripe CLI forwarding events to a local endpoint.
 
 ### 7.3 Coverage per entry point
 
@@ -188,7 +235,7 @@ dotnet test src/ArturRios.Billing.Stripe.sln
 
 | Suite | Command |
 | --- | --- |
-| Unit (every test, the conformance runs included) | `dotnet test src/ArturRios.Billing.Stripe.sln --filter "Category=Unit"` |
+| Unit (every test of both packages, the conformance runs included) | `dotnet test src/ArturRios.Billing.Stripe.sln --filter "Category=Unit"` |
 | CI, with coverage | `ci/coverage.sh` |
 
 Every test carries `[Trait("Category", "Unit")]`; `ci/test.sh` fails on a test with no category, and
