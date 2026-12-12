@@ -13,9 +13,9 @@ The repository also ships **`ArturRios.Billing.Stripe.Gateway`**, which puts Str
 charges cards through (Pix through Stripe comes in a later release). It is built first (see
 [Roadmap](#roadmap)).
 
-> **Status:** specification complete, implementation not started. There is no code yet: this
-> repository holds the specification, and neither package is on nuget.org until their first
-> release, `0.1.0`.
+> **Status:** the foundation is in place: the solution, both packages' projects, their test
+> projects, CI and the documentation site. Neither package has code yet, and neither is on nuget.org
+> until their first release, `0.1.0`.
 
 ## What it does
 
@@ -122,6 +122,11 @@ Once `0.1.0` is published, add the package from nuget.org:
 dotnet add package ArturRios.Billing.Stripe
 ```
 
+Stripe has a test mode and a live mode, each with its own keys, prices, coupons and webhook
+endpoints. The package takes its mode from the API key: an `sk_test_` key works in test mode, an
+`sk_live_` key in live mode. Try it in test mode first, then create the same prices, coupons and
+webhook endpoint in live mode, whose ids differ, for production.
+
 Register it at start-up with the app's own settings prefix. With the prefix `MYAPP`, the settings
 are read as `MYAPP_STRIPE_*`:
 
@@ -140,9 +145,30 @@ services.AddStripeBilling(Environment.GetEnvironmentVariable, "MYAPP");
 | `{PREFIX}_STRIPE_SUCCESS_URL` | Optional: where the hosted checkout returns the customer; needed for the hosted style. |
 | `{PREFIX}_STRIPE_RETURN_URL` | Optional: where the embedded checkout returns the customer; needed for the embedded style. |
 
-Managed Payments is open only to the seller locations and digital products Stripe lists; on
-2026-12-10 Brazil was not among those locations. Eligibility is Stripe's decision, and an app's
-terms and refund policy differ between the two models. The [System Requirements
+The price map takes `plan:monthlyPriceId:yearlyPriceId` for each plan and `product:priceId` for
+each one-off product, comma-separated; the coupon map takes `code:stripeId` entries, where a
+`promo_…` id is a promotion code and any other a coupon.
+
+**The webhook endpoint.** Register one at Stripe, in the key's mode, at the API version the package
+pins (the [Technology Stack Document](docs/requirements/Technology%20Stack%20Document.md) names it),
+with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`checkout.session.async_payment_failed`, `customer.subscription.created`,
+`customer.subscription.updated` and `customer.subscription.deleted` (the package reads every
+`customer.subscription.*` event it is sent). Its signing secret is `_WEBHOOK_SECRET`, which also keys
+the proof that a session's reference is the app's own.
+
+**Checkout styles.** A hosted checkout sends the customer to Stripe's page and back to
+`_SUCCESS_URL`; an embedded checkout shows Stripe's checkout in the app's page, which comes back to
+`_RETURN_URL`. A checkout in a style whose address is not set is refused with
+`billing.style_not_configured`.
+
+**Merchant models and tax.** In the direct model the app's owner is the seller, and Stripe Tax
+calculates tax when `_TAX` is `true`. In the managed model Stripe is the merchant of record and
+handles tax itself, so `_TAX` must not be `true`. As Stripe documented Managed Payments on
+2026-12-10, it is open only to sellers in the locations Stripe lists (Brazil was not one), for
+digital products only, each with an eligible tax code, and through Checkout only. **Eligibility for
+Managed Payments is Stripe's decision**, not the package's, and an app's terms and refund policy
+differ between the two models. The [System Requirements
 Document](docs/requirements/System%20Requirements%20Document.md) gives every setting's format and
 the overload that takes a ready options object.
 
@@ -166,9 +192,13 @@ services.AddStripePaymentGatewayFactory();
 | `{PREFIX}_STRIPE_GATEWAY_WEBHOOK_SECRET` | `webhook_secret` | The gateway endpoint's signing secret, `whsec_…`. |
 | `{PREFIX}_STRIPE_GATEWAY_CURRENCIES` | `currencies` | The currencies to charge, such as `BRL,USD`. |
 
-The gateway's webhook endpoint is its own, registered at the pinned API version with the events the
-System Requirements Document lists (FR-GN-07). Pix, in a later release, must be activated on the
-Stripe account. As
+The gateway's webhook endpoint is its own, with its own signing secret, registered at the pinned
+API version with these events: `payment_intent.succeeded`, `payment_intent.payment_failed`,
+`payment_intent.requires_action`, `setup_intent.succeeded`, `setup_intent.setup_failed`,
+`refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`,
+`charge.dispute.updated`, `charge.dispute.closed`, `payment_method.updated`,
+`payment_method.automatically_updated` and `payment_method.detached`. Pix, in a later release, must
+be activated on the Stripe account. As
 Stripe documented on 2026-12-12, a Brazilian account:
 
 - charges cards in about 135 currencies, but Brazilian cards in BRL only;
@@ -203,14 +233,15 @@ Every test carries a `Category` trait, so each kind can be run on its own:
 The suite covers unit tests, the conformance kit included, run once under each merchant model
 against a stubbed Stripe API, and the kit's gateway suites against the gateway package. Before each
 release, the gateway is also tried by hand against Stripe's test mode, with the Stripe CLI forwarding
-events; manual tests use test-mode keys only. Every use case is expected to
+events; manual tests use test-mode keys only. [CONTRIBUTING.md](CONTRIBUTING.md#the-by-hand-test-mode-run)
+has the checklist. Every use case is expected to
 ship with its tests before its pull request is opened.
 
 ## Roadmap
 
 | Milestone | Delivers | Depends on | Issues | Status |
 |---|---|---|---|---|
-| [M-01 — Foundation](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/milestone/119) | The repository, solution, test project wired to the conformance kit, CI scripts, `yggdrasil.yml` and documentation site. | — | 1 | 0 / 1 closed |
+| [M-01 — Foundation](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/milestone/119) | The repository, solution, test project wired to the conformance kit, CI scripts, `yggdrasil.yml` and documentation site. | — | 1 | 1 / 1 closed |
 | [M-02 — Registration and checkouts](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/milestone/120) | An app can register the provider and sell through a checkout: start one, read its state, and cancel it. | M-01 | 4 | 0 / 4 closed |
 | [M-03 — Webhooks](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/milestone/121) | The provider reads its signed webhooks into neutral subscription and purchase events. | M-01, M-02 | 1 | 0 / 1 closed |
 | [M-04 — Subscription management](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/milestone/122) | An app can change a subscription's plan or quantity, cancel it, and ask whether the provider canceled it. | M-01, M-02 | 4 | 0 / 4 closed |
@@ -229,7 +260,7 @@ view.
 
 | Issue | Work | Spec | Status |
 |---|---|---|---|
-| [#1](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/1) | Project scaffold and initial infrastructure | [Operations & Infrastructure](docs/requirements/Operations%20%26%20Infrastructure%20Document.md) | open |
+| [#1](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/1) | Project scaffold and initial infrastructure | [Operations & Infrastructure](docs/requirements/Operations%20%26%20Infrastructure%20Document.md) | done |
 
 ### M-02 — Registration and checkouts
 
@@ -298,12 +329,12 @@ is read-only.
 
 Releases follow [Semantic Versioning](https://semver.org/), starting at `0.1.0`, and notable changes
 are recorded in `CHANGELOG.md` ([Keep a Changelog](https://keepachangelog.com/)). A release is
-published to nuget.org as `ArturRios.Billing.Stripe` by the owner's version tag.
+published to nuget.org as `ArturRios.Billing.Stripe` and `ArturRios.Billing.Stripe.Gateway`, at one
+version, by the owner's version tag. [CONTRIBUTING.md](CONTRIBUTING.md) has the release flow.
 
 ## Legal Details
 
-This project is licensed under the Artur Rios Attribution License, whose `LICENSE` file arrives with
-the foundation issue. It is free and open source: you may view, use, fork, modify, and extend it,
+This project is licensed under the [Artur Rios Attribution License](LICENSE). It is free and open source: you may view, use, fork, modify, and extend it,
 provided you credit the author, Artur Rios, with a link to
 [artur-rios.tech](https://artur-rios.tech) or
 [github.com/artur-rios](https://github.com/artur-rios).
