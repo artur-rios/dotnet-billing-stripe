@@ -146,7 +146,7 @@ C4Context
 | F-08 | Gateway registration and results | Register the gateway from settings or per account through a factory, check the keys, and turn every Stripe answer into Succeeded, Declined, NeedsCustomer or Unavailable, never throwing or logging secrets. |
 | F-09 | Card entry and confirmation | Give the Payment Element what it needs, and confirm the typed card on the server to pay, pay and save, or save, refusing Brazilian cards outside BRL. |
 | F-10 | Saved methods and payments | Charge saved cards off-session, read payments, and remove saved cards. |
-| F-11 | Pix | Start a Pix payment and answer its QR code. |
+| F-11 | Pix *(later release)* | Start a Pix payment and answer its QR code. |
 | F-12 | Refunds | Refund a payment, whole or in part. |
 | F-13 | Gateway notifications | Verify Stripe's events against `now` and read them as neutral gateway events. |
 

@@ -501,7 +501,7 @@ graph LR
 | **Description** | The engine shows Stripe's Payment Element, and the customer types a card; the system confirms it on the server, paying, paying and saving, or saving it, and refuses a Brazilian card in any currency but BRL before Stripe is asked. |
 | **Preconditions** | UC-12 is done. |
 | **Postconditions** | A payment exists at Stripe, a card is saved to a customer, or both; or nothing was created. |
-| **Requirements** | FR-GC-01 through FR-GC-09, FR-GS-07, FR-GR-10 through FR-GR-16, FR-GR-18 |
+| **Requirements** | FR-GC-01 through FR-GC-10, FR-GS-07, FR-GS-08, FR-GR-10 through FR-GR-16, FR-GR-18 |
 
 **Main Flow**
 
@@ -520,13 +520,15 @@ graph LR
 | ID | Condition | Outcome |
 | --- | --- | --- |
 | AF-01 | The card's issuing country is `BR` and the currency is not BRL. | Declined with `billing.card_currency_mismatch`; no intent is created. |
-| AF-02 | The issuer asks for 3-D Secure. | NeedsCustomer with the client secret; the browser runs `handleNextAction` and the payment settles by a notification. |
+| AF-02 | The issuer asks for 3-D Secure. | NeedsCustomer with the client secret and a pending confirmation whose `ConfirmationId` is the intent's id; the browser runs `handleNextAction`, and the engine reads the confirmation back with `GetCardConfirmationAsync`, or learns it from `payment_intent.*` or `setup_intent.*` events, getting the saved card once it succeeded. |
 | AF-03 | The card is declined. | Declined with Stripe's decline code. |
 | AF-04 | The token is unknown, used or expired. | Declined with Stripe's code. |
 | AF-05 | The token's preview is not a card. | Unavailable. |
 | AF-06 | The request is invalid, such as a zero amount to pay or a currency the gateway does not list. | Declined with the validator's `billing.` code, with no call to Stripe. |
-| AF-07 | Stripe fails, times out or is unreachable. | Unavailable; the engine retries with the same idempotency key. |
+| AF-07 | Stripe could not have acted: the connection was refused, or Stripe answered 401, 403, 429 or `lock_timeout`. | Unavailable with `OutcomeUnknown` false; the engine may retry or fall back. |
 | AF-08 | The PaymentIntent is still `processing`. | Succeeded with the payment Pending. |
+| AF-09 | Stripe answered a 5xx or `idempotency_key_in_use`, or the request timed out after it was sent. | Unavailable with `OutcomeUnknown` true; the engine settles it from the events, a repeat with the same key, or `FindPaymentAsync`, before taking the card anywhere else. |
+| AF-10 | The engine reads back a confirmation whose customer step failed. | Declined with the intent's last error code. |
 
 ---
 
@@ -557,7 +559,8 @@ graph LR
 | AF-01 | The card's issuing country is `BR` and the currency is not BRL. | Declined with `billing.card_currency_mismatch`; no PaymentIntent is created. |
 | AF-02 | The issuer asks for authentication (`authentication_required`). | NeedsCustomer with the client secret, the payment NeedsCustomer; the engine brings the customer back. |
 | AF-03 | The card is declined. | Declined with Stripe's decline code. |
-| AF-04 | Stripe fails, times out or is unreachable. | Unavailable; a retry with the same key charges at most once. |
+| AF-04 | Stripe could not have acted (connection refused, 401, 403, 429, `lock_timeout`). | Unavailable with `OutcomeUnknown` false; the engine may charge the backup method. |
+| AF-05 | Stripe answered a 5xx or `idempotency_key_in_use`, or the request timed out after it was sent. | Unavailable with `OutcomeUnknown` true; the engine finds the payment by its reference (`FindPaymentAsync`) or waits for its event before charging anything else. |
 
 ---
 
@@ -570,6 +573,7 @@ graph LR
 | **Actors** | Billing engine, Stripe |
 | **Description** | The engine starts a Pix payment in BRL; the system answers the QR code and its copy-and-paste payload, which the customer pays in their bank app before it expires. |
 | **Preconditions** | UC-12 is done; Pix is activated on the Stripe account. |
+| **Release** | Later release: the first release takes cards only (decided 2026-12-12). |
 | **Postconditions** | A Pix PaymentIntent awaits the customer, Pending. |
 | **Requirements** | FR-GX-01 through FR-GX-06, FR-GR-10 through FR-GR-16, FR-GR-18 |
 
@@ -649,6 +653,7 @@ graph LR
 | AF-02 | Stripe no longer knows the card, or it is attached to no customer. | Succeeded with false. |
 | AF-03 | A Pix payment awaits the customer. | Pending. |
 | AF-04 | Stripe fails, times out or is unreachable. | Unavailable. |
+| AF-05 | The engine holds only its reference, after an unknown outcome. | `FindPaymentAsync` searches PaymentIntents by `reference` and answers the latest, or null; a null within a minute of the request settles nothing. |
 
 ---
 
@@ -678,7 +683,8 @@ graph LR
 | AF-01 | The header is missing, no signature matches, or the timestamp is outside the tolerance. | Refused. |
 | AF-02 | The verified body is not an event. | Refused. |
 | AF-03 | The event is one the gateway does not map, or a Pix code to show, or a refund still pending. | Ignored. |
-| AF-04 | A dispute event. | Accepted, naming the disputed payment. |
+| AF-04 | A dispute event. | Accepted, naming the disputed payment, the dispute's id in `DisputeId`. |
+| AF-06 | `setup_intent.succeeded` or `setup_intent.setup_failed`. | Accepted as MethodSaved or MethodSaveFailed, naming the SetupIntent, its `reference` metadata carried. |
 | AF-05 | The event's API version differs from the pinned one. | Read as usual. |
 
 ---
@@ -699,11 +705,11 @@ graph LR
 | UC-10: Read prices | FR-PR-01, FR-PR-02, FR-PR-03, FR-PR-04, FR-CA-01 through FR-CA-10 |
 | UC-11: Read a webhook | FR-WH-01 through FR-WH-12, FR-SU-10 through FR-SU-14 |
 | UC-12: Register the gateway | FR-GR-01 through FR-GR-09, FR-GR-17, FR-GR-19 through FR-GR-22 |
-| UC-13: Take a card | FR-GC-01 through FR-GC-09, FR-GS-07, FR-GR-10 through FR-GR-16, FR-GR-18 |
+| UC-13: Take a card | FR-GC-01 through FR-GC-10, FR-GS-07, FR-GS-08, FR-GR-10 through FR-GR-16, FR-GR-18 |
 | UC-14: Charge a saved card | FR-GS-01 through FR-GS-04, FR-GS-07, FR-GR-10 through FR-GR-16, FR-GR-18 |
-| UC-15: Start a Pix payment | FR-GX-01 through FR-GX-06, FR-GR-10 through FR-GR-16, FR-GR-18 |
+| UC-15: Start a Pix payment *(later release)* | FR-GX-01 through FR-GX-06, FR-GR-10 through FR-GR-16, FR-GR-18 |
 | UC-16: Refund a payment | FR-GF-01 through FR-GF-04, FR-GR-10 through FR-GR-16, FR-GR-18 |
-| UC-17: Read a payment and remove a saved card | FR-GS-05, FR-GS-06, FR-GS-07, FR-GR-10 through FR-GR-16, FR-GR-18 |
+| UC-17: Read a payment and remove a saved card | FR-GS-05, FR-GS-06, FR-GS-07, FR-GS-08, FR-GR-10 through FR-GR-16, FR-GR-18 |
 | UC-18: Read a gateway notification | FR-GN-01 through FR-GN-07 |
 
 ---

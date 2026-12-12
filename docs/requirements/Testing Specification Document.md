@@ -50,7 +50,7 @@ is defined in the [Development Workflow Document](Development%20Workflow%20Docum
 | Gateway registration, factory and results (UC-12, FR-GR) | Unit | `tests/ArturRios.Billing.Stripe.Gateway.Tests/Registration/`, `Calls/` |
 | Card entry and confirmation (UC-13) | Unit | `…Gateway.Tests/Cards/` |
 | Saved cards and payments (UC-14, UC-17) | Unit | `…Gateway.Tests/SavedMethods/`, `Payments/` |
-| Pix (UC-15) and refunds (UC-16) | Unit | `…Gateway.Tests/Pix/`, `Refunds/` |
+| Pix (UC-15, later release) and refunds (UC-16) | Unit | `…Gateway.Tests/Pix/`, `Refunds/` |
 | Gateway notifications (UC-18) | Unit | `…Gateway.Tests/Notifications/` |
 | Conformance to the gateway contract | Unit (the kit's gateway suites) | `…Gateway.Tests/Conformance/` |
 
@@ -198,7 +198,7 @@ declaration:
 | --- | --- |
 | Company | `stripe` |
 | Currencies | `BRL`, `USD` |
-| Method interfaces | `ICardGateway`, `IPixGateway` |
+| Method interfaces | `ICardGateway` (`IPixGateway` joins in the later release that takes Pix) |
 | Idempotency keys passed to the company | Yes |
 | Issuing country reported | Yes, from the card preview and the saved card |
 | Notifications verified by | Signature (`Stripe-Signature`), 300-second tolerance |

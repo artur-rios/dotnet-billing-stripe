@@ -210,7 +210,7 @@ call* is any `IPaymentGateway`, `ICardGateway` or `IPixGateway` member that call
 
 | ID | Requirement |
 | --- | --- |
-| FR-GR-01 | The system shall register `StripePaymentGateway` as `IPaymentGateway`, `ICardGateway` and `IPixGateway` through `AddStripePaymentGateway(read, prefix)`, reading each setting as `{PREFIX}_STRIPE_GATEWAY_<NAME>` through the core's `PrefixedSettings`: `_API_KEY`, `_PUBLISHABLE_KEY`, `_WEBHOOK_SECRET` and `_CURRENCIES`. |
+| FR-GR-01 | The system shall register `StripePaymentGateway` as `IPaymentGateway` and `ICardGateway` (and, in a later release, `IPixGateway`) through `AddStripePaymentGateway(read, prefix)`, reading each setting as `{PREFIX}_STRIPE_GATEWAY_<NAME>` through the core's `PrefixedSettings`: `_API_KEY`, `_PUBLISHABLE_KEY`, `_WEBHOOK_SECRET` and `_CURRENCIES`. |
 | FR-GR-02 | The system shall register `StripePaymentGatewayFactory` as `IPaymentGatewayFactory` through `AddStripePaymentGatewayFactory()`, its `CredentialFields` being `api_key` and `webhook_secret` (secret) and `publishable_key` and `currencies` (not secret), and its `Create` building a `StripePaymentGateway` for those credentials. |
 | FR-GR-03 | The system shall refuse a secret key that starts with neither `sk_test_` nor `sk_live_`, a publishable key that starts with neither `pk_test_` nor `pk_live_`, and two keys of different modes. |
 | FR-GR-04 | The system shall refuse a webhook signing secret that does not start with `whsec_`. |
@@ -222,16 +222,16 @@ call* is any `IPaymentGateway`, `ICardGateway` or `IPixGateway` member that call
 | FR-GR-10 | The system shall answer Succeeded, with the operation's value, when Stripe accepts every request of a gateway call. |
 | FR-GR-11 | The system shall answer NeedsCustomer, with the PaymentIntent's client secret as the customer action, when Stripe answers a card error with the code `authentication_required`. |
 | FR-GR-12 | The system shall answer Declined, carrying Stripe's decline code, or its error code when there is none, when Stripe answers any other card error. |
-| FR-GR-13 | The system shall answer Declined, carrying Stripe's error code, or its error type when there is none, when Stripe answers a 400, 401, 403 or 404, or a 409 with the code `idempotency_error`. |
-| FR-GR-14 | The system shall answer Unavailable when Stripe answers a 409 with the code `lock_timeout`, a 429 or a 5xx-class error, when a request times out or fails at the network, and when Stripe's answer is not what the call asked for. |
+| FR-GR-13 | The system shall answer Declined, carrying Stripe's error code, or its error type when there is none, when Stripe answers a 400 or 404, or a 409 with the code `idempotency_error`. |
+| FR-GR-14 | The system shall answer Unavailable with `OutcomeUnknown` false when Stripe answers a 401 or 403, a 409 with the code `lock_timeout`, or a 429, or when the connection could not be opened; and Unavailable with `OutcomeUnknown` true when Stripe answers a 409 with the code `idempotency_key_in_use` or a 5xx-class error, when a request times out or fails at the network after it was sent, and when Stripe's answer is not what the call asked for. |
 | FR-GR-15 | The system shall catch every Stripe.net exception and never throw from a gateway call, except `OperationCanceledException` when the caller's own token is canceled. |
 | FR-GR-16 | The system shall log a failed request with the operation's name, the HTTP status and Stripe's error code only, never a key, secret, client secret, confirmation token, id, reference, card detail, body or real path. |
 | FR-GR-17 | The system shall expose no Stripe.net type in any public member of the gateway package. |
 | FR-GR-18 | The system shall check every request with the core's `GatewayRequestValidator` against `Currencies` before any request to Stripe, answering Declined with the validator's code when it refuses. |
 | FR-GR-19 | `CheckCredentialsAsync` shall read `GET /v1/balance` and answer Succeeded with true when Stripe accepts the key, and otherwise by FR-GR-13 and FR-GR-14. |
 | FR-GR-20 | The gateway package's test project shall derive the kit's `PaymentGatewayConformance<TFixture>` and `GatewayNotificationConformance<TFixture>` with a fixture, a stub of Stripe's API, a signer built on `EventUtility.GenerateSignatureHeader` and the declaration of the Testing Specification §7, and shall run with no call to Stripe. |
-| FR-GR-21 | The release checklist in `CONTRIBUTING.md` shall include a run by hand against Stripe's test mode, with test-mode keys only: a card paid, paid and saved, and saved; a Brazilian test card in USD refused; a 3-D Secure card; an off-session charge; a refund; Pix when the account has it; and the events of FR-GN-07 forwarded by the Stripe CLI. |
-| FR-GR-22 | The README shall state the Brazilian account's limits of BR-38, and that Pix must be activated on the account. |
+| FR-GR-21 | The release checklist in `CONTRIBUTING.md` shall include a run by hand against Stripe's test mode, with test-mode keys only: a card paid, paid and saved, and saved; a Brazilian test card in USD refused; a 3-D Secure card; an off-session charge; a refund; Pix in a later release; and the events of FR-GN-07 forwarded by the Stripe CLI. |
+| FR-GR-22 | The README shall state the Brazilian account's limits of BR-38, and, for the later release that takes Pix, that Pix must be activated on the account. |
 
 ### 3.9 Card Entry and Confirmation (GC)
 
@@ -244,8 +244,9 @@ call* is any `IPaymentGateway`, `ICardGateway` or `IPixGateway` member that call
 | FR-GC-05 | In the PayAndSave and Save modes with no `CustomerToken`, the system shall create a customer (`POST /v1/customers`) with the reference in its metadata and the idempotency key of BR-30, and use it; otherwise it shall use the `CustomerToken` given. |
 | FR-GC-06 | In the Pay and PayAndSave modes, the system shall create one PaymentIntent (`POST /v1/payment_intents`) with the amount, the currency in lower case, `confirm=true`, the confirmation token, `payment_method_types[]=card`, the reference in its metadata, the customer when there is one, `setup_future_usage=off_session` in PayAndSave only, its payment method expanded, and the request's idempotency key. |
 | FR-GC-07 | In the Save mode, the system shall create one SetupIntent (`POST /v1/setup_intents`) with `confirm=true`, the confirmation token, the customer, `usage=off_session`, `payment_method_types[]=card`, the reference in its metadata, its payment method expanded, and the request's idempotency key. |
-| FR-GC-08 | The system shall answer Succeeded with a `CardConfirmation` carrying the payment, read by BR-31, in Pay and PayAndSave, and the saved card in PayAndSave and Save: its `pm_…` id as token, its customer, brand, last four digits, expiry and issuing country in upper case. |
-| FR-GC-09 | The system shall answer NeedsCustomer, with the intent's client secret as the customer action, when the PaymentIntent or SetupIntent is `requires_action`, carrying the payment in the NeedsCustomer state in Pay and PayAndSave; and Unavailable for a SetupIntent in any status but `succeeded` and `requires_action`. |
+| FR-GC-08 | The system shall answer Succeeded with a `CardConfirmation` carrying the intent's id as `ConfirmationId` (BR-40), the payment, read by BR-31, in Pay and PayAndSave, and the saved card in PayAndSave and Save: its `pm_…` id as token, its customer, brand, last four digits, expiry and issuing country in upper case. |
+| FR-GC-09 | The system shall answer NeedsCustomer, with the intent's client secret as the customer action, when the PaymentIntent or SetupIntent is `requires_action`, carrying a pending `CardConfirmation` with the intent's id as `ConfirmationId`, the payment in the NeedsCustomer state in Pay and PayAndSave, and no saved card; and Unavailable for a SetupIntent in any status but `succeeded` and `requires_action`. |
+| FR-GC-10 | `GetCardConfirmationAsync` shall read the PaymentIntent (`pi_…`) or SetupIntent (`seti_…`) the id names, with its payment method expanded, taking the mode from the intent (a SetupIntent is Save; a PaymentIntent with `setup_future_usage` is PayAndSave, otherwise Pay), and answer by FR-GC-08 when it succeeded or is `processing`, NeedsCustomer by FR-GC-09 while it is `requires_action`, Declined with the code of its last payment or setup error when the customer's step failed, and Declined with `resource_missing` for an id Stripe does not know or of any other prefix. |
 
 ### 3.10 Saved Methods and Payments (GS)
 
@@ -258,16 +259,17 @@ call* is any `IPaymentGateway`, `ICardGateway` or `IPixGateway` member that call
 | FR-GS-05 | `GetPaymentAsync` shall read the PaymentIntent (`GET /v1/payment_intents/{id}`) and answer Succeeded with the `GatewayPayment` read by BR-31, or Declined with `resource_missing` for an id Stripe does not know. |
 | FR-GS-06 | `RemoveSavedMethodAsync` shall read the PaymentMethod and answer Succeeded with false when Stripe answers `resource_missing` or the method is attached to no customer; otherwise it shall detach it (`POST /v1/payment_methods/{id}/detach`) and answer Succeeded with true. |
 | FR-GS-07 | The system shall map a PaymentIntent's status to `GatewayPaymentStates` by BR-31 wherever a payment is read, and its amount and currency to `Money` with the currency in upper case. |
+| FR-GS-08 | `FindPaymentAsync` shall search PaymentIntents (`GET /v1/payment_intents/search`) with the query `metadata['reference']:'<reference>'`, quoting the reference as Stripe's search syntax requires, and answer Succeeded with the most recently created match, read by BR-31, or with null when there is none; its documentation shall say that Stripe makes an object searchable in under a minute under normal conditions, so a null within a minute of the request, or longer during an outage, settles nothing. |
 
 ### 3.11 Pix (GX)
 
 | ID | Requirement |
 | --- | --- |
-| FR-GX-01 | `StartPixPaymentAsync` shall create one PaymentIntent with the amount, the currency `brl`, `payment_method_types[]=pix`, `payment_method_data[type]=pix`, `confirm=true`, `payment_method_options[pix][expires_at]` set to the request's `ExpiresAt` in Unix seconds, the reference in its metadata and the request's idempotency key. |
-| FR-GX-02 | The system shall answer Succeeded with a `PixCharge` whose payload, image and expiry are the `data`, `image_url_png` and `expires_at` of the PaymentIntent's `pix_display_qr_code` next action. |
-| FR-GX-03 | The system shall answer Unavailable when the PaymentIntent carries no `pix_display_qr_code` next action. |
-| FR-GX-04 | The system shall answer a refusal from Stripe, such as Pix not activated on the account or an expiry outside the range Stripe accepts, as Declined with Stripe's code by FR-GR-13. |
-| FR-GX-05 | The system shall document that a Pix payment awaiting the customer is Pending, and is settled only by a gateway event or `GetPaymentAsync`; an expired code ends as Failed. |
+| FR-GX-01 | **(later release)** `StartPixPaymentAsync` shall create one PaymentIntent with the amount, the currency `brl`, `payment_method_types[]=pix`, `payment_method_data[type]=pix`, `confirm=true`, `payment_method_options[pix][expires_at]` set to the request's `ExpiresAt` in Unix seconds, the reference in its metadata and the request's idempotency key. |
+| FR-GX-02 | **(later release)** The system shall answer Succeeded with a `PixCharge` whose payload, image and expiry are the `data`, `image_url_png` and `expires_at` of the PaymentIntent's `pix_display_qr_code` next action. |
+| FR-GX-03 | **(later release)** The system shall answer Unavailable when the PaymentIntent carries no `pix_display_qr_code` next action. |
+| FR-GX-04 | **(later release)** The system shall answer a refusal from Stripe, such as Pix not activated on the account or an expiry outside the range Stripe accepts, as Declined with Stripe's code by FR-GR-13. |
+| FR-GX-05 | **(later release)** The system shall document that a Pix payment awaiting the customer is Pending, and is settled only by a gateway event or `GetPaymentAsync`; an expired code ends as Failed. |
 | FR-GX-06 | The system shall not implement `IPixAutomaticoGateway`. |
 
 ### 3.12 Refunds (GF)
@@ -286,10 +288,10 @@ call* is any `IPaymentGateway`, `ICardGateway` or `IPixGateway` member that call
 | FR-GN-01 | `ReadNotificationAsync` shall find the `Stripe-Signature` header whatever the case of its name, and verify it with Stripe.net's `EventUtility` overload that takes the current time, given the caller's `now` in Unix seconds, a 300-second tolerance, and the gateway's signing secret, never refusing an event for its API version. |
 | FR-GN-02 | The system shall answer Refused when the header is missing, no `v1` signature matches, the timestamp is outside the tolerance, or the verified body is not an event with an id, a type and a creation time, and shall never throw. |
 | FR-GN-03 | The system shall answer Accepted, with the event type of BR-34, for each event BR-34 maps. |
-| FR-GN-04 | An Accepted event shall carry Stripe's event id, the id of the object BR-34 names, the PaymentIntent's `reference` metadata when the object is a PaymentIntent that has one, and the event's creation time. |
+| FR-GN-04 | An Accepted event shall carry Stripe's event id, the id of the object BR-34 names, the `reference` metadata of the PaymentIntent or SetupIntent it names when there is one, the dispute's id as `DisputeId` for a dispute event, and the event's creation time. |
 | FR-GN-05 | The system shall answer Ignored for every verified event BR-34 does not map, and for those it ignores. |
 | FR-GN-06 | The system shall make no network call while reading a notification and never answer Unavailable from it. |
-| FR-GN-07 | The README shall list the events to register on the gateway's webhook endpoint, at the pinned API version: `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.requires_action`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `payment_method.updated`, `payment_method.automatically_updated` and `payment_method.detached`. |
+| FR-GN-07 | The README shall list the events to register on the gateway's webhook endpoint, at the pinned API version: `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.requires_action`, `setup_intent.succeeded`, `setup_intent.setup_failed`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `payment_method.updated`, `payment_method.automatically_updated` and `payment_method.detached`. |
 
 ---
 
@@ -431,8 +433,10 @@ Every provider call above is also bound by FR-CA-01 through FR-CA-10.
 | `ConfirmCardAsync` | `GET /v1/confirmation_tokens/{id}`; when saving with no customer, `POST /v1/customers`; then `POST /v1/payment_intents` or `POST /v1/setup_intents` | FR-GC-02 to FR-GC-09 |
 | `ChargeSavedMethodAsync` | `GET /v1/payment_methods/{id}`, then `POST /v1/payment_intents` | FR-GS-01 to FR-GS-04 |
 | `GetPaymentAsync` | `GET /v1/payment_intents/{id}` | FR-GS-05, FR-GS-07 |
+| `FindPaymentAsync` | `GET /v1/payment_intents/search` | FR-GS-08 |
+| `GetCardConfirmationAsync` | `GET /v1/payment_intents/{id}` or `GET /v1/setup_intents/{id}` | FR-GC-10 |
 | `RemoveSavedMethodAsync` | `GET /v1/payment_methods/{id}`, then `POST /v1/payment_methods/{id}/detach` | FR-GS-06 |
-| `StartPixPaymentAsync` | `POST /v1/payment_intents` | FR-GX-01 to FR-GX-05 |
+| `StartPixPaymentAsync` *(later release)* | `POST /v1/payment_intents` | FR-GX-01 to FR-GX-05 |
 | `RefundAsync` | `GET /v1/payment_intents/{id}`, then `POST /v1/refunds` | FR-GF-01 to FR-GF-04 |
 | `ReadNotificationAsync` | none | FR-GN-01 to FR-GN-06 |
 
@@ -527,9 +531,9 @@ the [Use Case Specification Document §4](Use%20Case%20Specification%20Document.
 | F-06 Prices | FR-PR-01 through FR-PR-04 |
 | F-07 Webhook reading | FR-WH-01 through FR-WH-12 |
 | F-08 Gateway registration and results | FR-GR-01 through FR-GR-22 |
-| F-09 Card entry and confirmation | FR-GC-01 through FR-GC-09 |
-| F-10 Saved methods and payments | FR-GS-01 through FR-GS-07 |
-| F-11 Pix | FR-GX-01 through FR-GX-06 |
+| F-09 Card entry and confirmation | FR-GC-01 through FR-GC-10 |
+| F-10 Saved methods and payments | FR-GS-01 through FR-GS-08 |
+| F-11 Pix *(later release)* | FR-GX-01 through FR-GX-06 |
 | F-12 Refunds | FR-GF-01 through FR-GF-04 |
 | F-13 Gateway notifications | FR-GN-01 through FR-GN-07 |
 
@@ -574,3 +578,4 @@ the [Use Case Specification Document §4](Use%20Case%20Specification%20Document.
 | BR-37 | FR-GR-20, FR-GR-21 |
 | BR-38 | FR-GR-22 |
 | BR-39 | FR-PR-01, FR-PR-02, FR-PR-03 |
+| BR-40 | FR-GC-08, FR-GC-09, FR-GC-10, FR-GS-08 |
