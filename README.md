@@ -20,8 +20,10 @@ charges cards through (Pix through Stripe comes in a later release). It is built
 ## What it does
 
 - Implements every operation of `IBillingProvider` over Stripe's API, through Stripe's official .NET
-  library, Stripe.net: Checkout Sessions, subscription changes and cancellation, subscription reads,
-  billing portal sessions, prices, and webhooks.
+  library, Stripe.net: Checkout Sessions, subscription changes and cancellation (at once or at the
+  end of the period), subscription reads, billing portal sessions, prices, and webhooks.
+- Sends the app's idempotency key as Stripe's `Idempotency-Key` on every call that creates or
+  changes something, and a first-time customer's email as Checkout's `customer_email`.
 - Supports both merchant models: **direct** — the app's owner is the seller, with Stripe Tax as an
   option — and **Managed Payments** — Stripe is the merchant of record. Managed Payments is open
   only to sellers in the locations Stripe lists (Brazil was not one on 2026-12-10) and to digital

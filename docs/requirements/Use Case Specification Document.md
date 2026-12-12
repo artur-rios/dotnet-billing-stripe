@@ -152,7 +152,7 @@ graph LR
 | **Description** | The app opens a Stripe Checkout Session for a subscription or a one-off purchase, in the style it chooses, under the merchant model it configured. |
 | **Preconditions** | The provider is registered (UC-01). |
 | **Postconditions** | An open Checkout Session exists at Stripe, carrying the reference and its proof; the app has its id, style, expiry, and the `url` (hosted) or `client_secret` (embedded). |
-| **Requirements** | FR-CK-01, FR-CK-02, FR-CK-03, FR-CK-04, FR-CK-05, FR-CK-06, FR-CK-07, FR-CK-08, FR-CK-09, FR-CK-10, FR-CK-11, FR-CK-12, FR-CK-13, FR-CK-14, FR-CK-15, FR-CK-16, FR-CK-17, FR-CK-18, FR-CK-19, FR-CA-01 through FR-CA-10 |
+| **Requirements** | FR-CK-01, FR-CK-02, FR-CK-03, FR-CK-04, FR-CK-05, FR-CK-06, FR-CK-07, FR-CK-08, FR-CK-09, FR-CK-10, FR-CK-11, FR-CK-12, FR-CK-13, FR-CK-14, FR-CK-15, FR-CK-16, FR-CK-17, FR-CK-18, FR-CK-19, FR-CK-24, FR-CA-01 through FR-CA-11 |
 
 **Main Flow**
 
@@ -179,6 +179,9 @@ graph LR
 | AF-05 | The hosted style is asked and `_SUCCESS_URL` is not set, or the embedded style and `_RETURN_URL` is not set | Rejected with `billing.style_not_configured`; Stripe is not called. |
 | AF-06 | Stripe refuses the session: an unknown or inactive price, an expired coupon, a discount together with `allow_promotion_codes`, an account not eligible for Managed Payments | Rejected with Stripe's error code. |
 | AF-07 | Stripe fails, times out or is unreachable, or answers without a session id | Unavailable. |
+| AF-08 | The idempotency key is missing or longer than 255 characters | Rejected with `billing.idempotency_key_missing` or `billing.idempotency_key_too_long`; Stripe is not called. |
+| AF-09 | The app repeats the call with the same key after a timeout | Stripe replays its first answer, so no second session is opened. |
+| AF-10 | The request carries a customer email and no customer id | The session is created with that `customer_email`; with a customer id, no email is sent. |
 
 ---
 
@@ -222,7 +225,7 @@ graph LR
 | **Description** | The app cancels a Checkout Session so it can no longer be paid, and learns how the cancel ended. |
 | **Preconditions** | The provider is registered; the app holds a session id. |
 | **Postconditions** | The session is expired at Stripe, or the app knows it was already expired or complete. |
-| **Requirements** | FR-CK-22, FR-CK-23, FR-CA-01 through FR-CA-10 |
+| **Requirements** | FR-CK-22, FR-CK-23, FR-CA-01 through FR-CA-11 |
 
 **Main Flow**
 
@@ -240,6 +243,7 @@ graph LR
 | AF-03 | Stripe knows no such session | Rejected with Stripe's error code. |
 | AF-04 | Stripe refuses the expire because the session left `open` in between | Rejected with Stripe's error code. |
 | AF-05 | The session's status is undocumented, or Stripe fails, times out or is unreachable | Unavailable. |
+| AF-06 | The idempotency key is missing or longer than 255 characters | Rejected with the core's code; Stripe is not called. |
 
 ---
 
@@ -253,7 +257,7 @@ graph LR
 | **Description** | The app moves a subscription to another plan and cycle, prorated and invoiced at once. |
 | **Preconditions** | The provider is registered; the subscription exists at Stripe with one item. |
 | **Postconditions** | The subscription's item bills the new plan and cycle's price; the difference is invoiced. |
-| **Requirements** | FR-SU-01, FR-SU-02, FR-SU-05, FR-CA-01 through FR-CA-10 |
+| **Requirements** | FR-SU-01, FR-SU-02, FR-SU-05, FR-CA-01 through FR-CA-11 |
 
 **Main Flow**
 
@@ -272,6 +276,7 @@ graph LR
 | AF-03 | The subscription holds other than exactly one item | Unavailable; no update is sent. |
 | AF-04 | Stripe refuses the update, for instance for a canceled subscription | Rejected with Stripe's error code. |
 | AF-05 | Stripe fails, times out or is unreachable | Unavailable. |
+| AF-06 | The idempotency key is missing or longer than 255 characters | Rejected with the core's code; Stripe is not called. |
 
 ---
 
@@ -285,7 +290,7 @@ graph LR
 | **Description** | The app changes how many seats a subscription bills, prorated and invoiced at once. |
 | **Preconditions** | The provider is registered; the subscription exists at Stripe with one item. |
 | **Postconditions** | The subscription's item bills the new quantity; the difference is invoiced. |
-| **Requirements** | FR-SU-03, FR-SU-04, FR-SU-05, FR-CA-01 through FR-CA-10 |
+| **Requirements** | FR-SU-03, FR-SU-04, FR-SU-05, FR-CA-01 through FR-CA-11 |
 
 **Main Flow**
 
@@ -304,6 +309,7 @@ graph LR
 | AF-03 | The subscription holds other than exactly one item | Unavailable; no update is sent. |
 | AF-04 | Stripe refuses the update | Rejected with Stripe's error code. |
 | AF-05 | Stripe fails, times out or is unreachable | Unavailable. |
+| AF-06 | The idempotency key is missing or longer than 255 characters | Rejected with the core's code; Stripe is not called. |
 
 ---
 
@@ -314,15 +320,16 @@ graph LR
 | **ID** | UC-07 |
 | **Name** | Cancel a subscription |
 | **Actors** | Consuming app, Stripe |
-| **Description** | The app cancels a subscription at once, so Stripe takes no further payment. |
+| **Description** | The app cancels a subscription at once, so Stripe takes no further payment, or at the end of its period, so the customer keeps what was paid for. |
 | **Preconditions** | The provider is registered; the app holds a subscription id. |
 | **Postconditions** | The subscription is `canceled` at Stripe. |
-| **Requirements** | FR-SU-06, FR-CA-01 through FR-CA-10 |
+| **Requirements** | FR-SU-06, FR-SU-15, FR-CA-01 through FR-CA-11 |
 
 **Main Flow**
 
-1. The app calls `CancelSubscriptionAsync` with the subscription id.
-2. The system cancels it through Stripe's cancel endpoint, with no final invoice and no proration.
+1. The app calls `CancelSubscriptionAsync` with the subscription id, Immediately, and an idempotency key.
+2. The system cancels it through Stripe's cancel endpoint, with no final invoice and no proration,
+   sending the key as `Idempotency-Key`.
 3. The system returns Ok with `true`.
 
 **Alternative Flows**
@@ -331,6 +338,8 @@ graph LR
 | --- | --- | --- |
 | AF-01 | Stripe knows no such subscription, or refuses because it is already canceled | Rejected with Stripe's error code; the app may confirm with UC-08. |
 | AF-02 | Stripe fails, times out or is unreachable | Unavailable. |
+| AF-03 | The app asks AtPeriodEnd | The system updates the subscription with `cancel_at_period_end` true and answers Ok with `true`; Stripe keeps it `active` until the period ends. |
+| AF-04 | The idempotency key is missing or longer than 255 characters | Rejected with the core's code; Stripe is not called. |
 
 ---
 
@@ -694,12 +703,12 @@ graph LR
 | Use Case | Requirements |
 | --- | --- |
 | UC-01: Register the provider | FR-RG-01 through FR-RG-16 |
-| UC-02: Start a checkout | FR-CK-01 through FR-CK-19, FR-CA-01 through FR-CA-10 |
+| UC-02: Start a checkout | FR-CK-01 through FR-CK-19, FR-CK-24, FR-CA-01 through FR-CA-11 |
 | UC-03: Read a checkout's state | FR-CK-20, FR-CK-21, FR-CA-01 through FR-CA-10 |
-| UC-04: Cancel a checkout | FR-CK-22, FR-CK-23, FR-CA-01 through FR-CA-10 |
-| UC-05: Change a subscription's plan | FR-SU-01, FR-SU-02, FR-SU-05, FR-CA-01 through FR-CA-10 |
-| UC-06: Change a subscription's quantity | FR-SU-03, FR-SU-04, FR-SU-05, FR-CA-01 through FR-CA-10 |
-| UC-07: Cancel a subscription | FR-SU-06, FR-CA-01 through FR-CA-10 |
+| UC-04: Cancel a checkout | FR-CK-22, FR-CK-23, FR-CA-01 through FR-CA-11 |
+| UC-05: Change a subscription's plan | FR-SU-01, FR-SU-02, FR-SU-05, FR-CA-01 through FR-CA-11 |
+| UC-06: Change a subscription's quantity | FR-SU-03, FR-SU-04, FR-SU-05, FR-CA-01 through FR-CA-11 |
+| UC-07: Cancel a subscription | FR-SU-06, FR-SU-15, FR-CA-01 through FR-CA-11 |
 | UC-08: Read whether a subscription is canceled | FR-SU-07, FR-SU-08, FR-SU-09, FR-CA-01 through FR-CA-10 |
 | UC-09: Open the customer portal | FR-PO-01, FR-PO-02, FR-PO-03, FR-CA-01 through FR-CA-10 |
 | UC-10: Read prices | FR-PR-01, FR-PR-02, FR-PR-03, FR-PR-04, FR-CA-01 through FR-CA-10 |

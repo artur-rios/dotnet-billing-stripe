@@ -189,6 +189,7 @@ prefix and settings, and the merchant model), the `StripeStub`, a webhook signer
 | Subscription statuses | `incomplete`, `incomplete_expired`, `trialing`, `active`, `past_due`, `unpaid`, `paused`, `canceled`, each with its neutral state (FR-SU-10) |
 | Checkout statuses | `open`, `complete` with `paid`, `no_payment_required` or `unpaid`, `expired`, each with its neutral state (FR-CK-20) |
 | Webhook tolerance | 300 seconds |
+| Takes idempotency keys | Yes (FR-CA-11) |
 
 The gateway package's `StripeGatewayConformanceTests` and `StripeGatewayNotificationConformanceTests`
 derive `PaymentGatewayConformance<TFixture>` and `GatewayNotificationConformance<TFixture>` with this

@@ -121,6 +121,7 @@ graph LR
 | FR-CA-08 | The system shall not retry a failed call itself, leaving retries to the app. |
 | FR-CA-09 | The system shall log a failed call with the operation's name, the HTTP status and Stripe's error code only, never an id, key, secret, body or real path. |
 | FR-CA-10 | The system shall expose no Stripe.net type in any public member. |
+| FR-CA-11 | The system shall check a creating or changing call's idempotency key with the core's `IdempotencyKeys` before anything else, answering Rejected with its code without calling Stripe, and shall send the key unchanged as the `Idempotency-Key` of the call's one writing request: creating or expiring a Checkout Session, updating or cancelling a subscription. The reads a call makes first carry no key. |
 
 ### 3.3 Checkouts (CK)
 
@@ -149,6 +150,7 @@ graph LR
 | FR-CK-21 | The system shall answer Unavailable for a session `status` or `payment_status` Stripe does not document. |
 | FR-CK-22 | The system shall read a session before cancelling it, answering AlreadyExpired for an `expired` session and AlreadyPaid for a `complete` one without asking Stripe to expire it. |
 | FR-CK-23 | The system shall cancel an `open` session by expiring it, and answer Canceled. |
+| FR-CK-24 | The system shall send the request's customer email as the session's `customer_email` when the request has no customer id, and no email when it has one. |
 
 ### 3.4 Subscription Management (SU)
 
@@ -159,7 +161,8 @@ graph LR
 | FR-SU-03 | The system shall change a subscription's quantity by updating its item's quantity, with `proration_behavior` `always_invoice`. |
 | FR-SU-04 | The system shall answer Rejected with `billing.quantity_invalid`, without calling Stripe, for a quantity below one. |
 | FR-SU-05 | The system shall read the subscription to find its item before a plan or quantity change, and answer Unavailable when the subscription holds other than exactly one item. |
-| FR-SU-06 | The system shall cancel a subscription immediately through Stripe's cancel endpoint, with Stripe's defaults of no final invoice and no proration. |
+| FR-SU-06 | The system shall cancel a subscription asked Immediately through Stripe's cancel endpoint, with Stripe's defaults of no final invoice and no proration. |
+| FR-SU-15 | The system shall cancel a subscription asked AtPeriodEnd by updating it with `cancel_at_period_end` set to true, and answer Ok with true. |
 | FR-SU-07 | The system shall answer Canceled, when asked whether a subscription is canceled, only for Stripe's `canceled` status. |
 | FR-SU-08 | The system shall answer NotCanceled for every other status Stripe documents. |
 | FR-SU-09 | The system shall answer Unavailable for a status Stripe does not document. |
@@ -413,7 +416,7 @@ states. Their fields are defined by `ArturRios.Billing`. The gateway package ret
 | `GetPricesAsync` | `GET /v1/prices/{id}` per mapped price | FR-PR-01 through FR-PR-04 |
 | `ReadWebhook` | none | FR-WH-01 through FR-WH-12 |
 
-Every provider call above is also bound by FR-CA-01 through FR-CA-10.
+Every provider call above is also bound by FR-CA-01 through FR-CA-10, and every creating or changing call by FR-CA-11.
 
 ### 5.3 Gateway Registration
 
@@ -524,9 +527,9 @@ the [Use Case Specification Document §4](Use%20Case%20Specification%20Document.
 | Feature | Requirements |
 | --- | --- |
 | F-01 Registration and settings | FR-RG-01 through FR-RG-16 |
-| F-02 Stripe call results | FR-CA-01 through FR-CA-10 |
-| F-03 Checkouts | FR-CK-01 through FR-CK-23 |
-| F-04 Subscription management | FR-SU-01 through FR-SU-14 |
+| F-02 Stripe call results | FR-CA-01 through FR-CA-11 |
+| F-03 Checkouts | FR-CK-01 through FR-CK-24 |
+| F-04 Subscription management | FR-SU-01 through FR-SU-15 |
 | F-05 Customer portal | FR-PO-01 through FR-PO-03 |
 | F-06 Prices | FR-PR-01 through FR-PR-04 |
 | F-07 Webhook reading | FR-WH-01 through FR-WH-12 |
@@ -579,3 +582,4 @@ the [Use Case Specification Document §4](Use%20Case%20Specification%20Document.
 | BR-38 | FR-GR-22 |
 | BR-39 | FR-PR-01, FR-PR-02, FR-PR-03 |
 | BR-40 | FR-GC-08, FR-GC-09, FR-GC-10, FR-GS-08 |
+| BR-41 | FR-CA-11, FR-CK-24, FR-SU-06, FR-SU-15 |
