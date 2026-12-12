@@ -9,6 +9,11 @@ Unlike Paddle and Polar, plain Stripe is **not** a merchant of record: the app's
 Stripe also offers a merchant-of-record service of its own, **Managed Payments**. The package supports
 **both models**, and the app chooses one in its settings.
 
+Since 2026-12-12 the repository also holds a second package, **`ArturRios.Billing.Stripe.Gateway`**,
+which puts Stripe behind `ArturRios.Billing.Gateway`'s `IPaymentGateway`: the contract Moneta, the
+owner's billing engine, charges through. The owner sells as an individual on a Stripe Brasil account, in
+BRL to customers in Brazil and USD to everyone else. That package is built first.
+
 Unlike the Paddle package, this is **new code**, written against the contract the Paddle extraction
 settles, and following the Paddle package's pattern for settings, results, logging and tests.
 
@@ -24,6 +29,7 @@ third option, under either legal model.
 | Consumer | What it needs |
 |---|---|
 | **The owner's .NET APIs** (Heimdall, Fortuna, Cerberus and the ones after them) | Stripe behind `IBillingProvider`, under their own setting prefix, as the seller or with Stripe as merchant of record. |
+| **Moneta** | Stripe behind `IPaymentGateway`: take a card in the browser, charge it, save it and charge it again off-session, Pix, refunds, disputes and notifications, per seller account through a factory. |
 | **App authors** | A README that says how to set up Stripe in test mode and live, register the webhook endpoint, and what each model means for them. |
 
 ## What It Does
@@ -44,6 +50,10 @@ third option, under either legal model.
   verifies.
 - Reads its settings under a prefix the app chooses; checks the key's mode; never logs ids, secrets or
   bodies.
+- In `ArturRios.Billing.Stripe.Gateway`: takes a card with Stripe's Payment Element and confirms it on
+  the server (pay, pay and save, or save), charges saved cards off-session, starts Pix payments,
+  refunds, reads payments, removes saved cards, and reads Stripe's events as neutral gateway events,
+  refusing to charge a Brazilian card in anything but BRL.
 - Ships a README covering test mode and live mode, the API key and webhook signing secret, the price-id
   map, the webhook events to register, and what each merchant model means for the app's owner.
 
@@ -54,6 +64,9 @@ third option, under either legal model.
 - Register for, calculate or file taxes in the direct model: that is the owner's business, not code.
   Stripe Tax, if used, is switched on through the package's settings; the filing stays the owner's.
 - Write the apps' terms of service and refund policy, which differ between the two models.
+- Hold subscriptions, schedules or retries in the gateway package: Moneta does; the gateway only moves
+  money when asked.
+- Offer Pix Automático, which Stripe does not offer to Brazilian accounts.
 
 ## How Success Is Measured
 

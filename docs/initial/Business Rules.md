@@ -17,6 +17,14 @@ Stripe's documentation (<https://docs.stripe.com>) before each becomes a require
 | **Coupon / promotion code** | Stripe's discount, applied at checkout. |
 | **Event** | Stripe's signed webhook event. |
 | **Metadata** | Key-value data on the session and on the subscription it creates, carrying the reference and its proof. |
+| **Gateway settings** | The gateway package's secret key, publishable key, webhook signing secret and currencies, read under the app's prefix, or given per account to the gateway factory. |
+| **Confirmation token** | Stripe's `ctoken_…`, made by the Payment Element in the browser; it carries a preview of the card the customer typed, its issuing country included. |
+| **PaymentIntent** | Stripe's `pi_…`: one payment, by card or Pix, and its status. |
+| **SetupIntent** | Stripe's `seti_…`: saving a card for later off-session charges, with no payment. |
+| **Customer** | Stripe's `cus_…`, to which saved cards are attached. |
+| **PaymentMethod** | Stripe's `pm_…`: a card, saved to a customer when attached. |
+| **Refund** | Stripe's `re_…`: money returned on a PaymentIntent, whole or in part. |
+| **Dispute** | Stripe's `dp_…`: a chargeback the customer's bank opened on a payment. |
 
 ## Relationships
 
@@ -27,6 +35,10 @@ Stripe's documentation (<https://docs.stripe.com>) before each becomes a require
 | Checkout Session | Subscription | zero (`payment` mode) or one (`subscription` mode), once complete |
 | Subscription | Customer | one |
 | Event | Subscription, session or invoice | zero or one |
+| Confirmation token | PaymentIntent or SetupIntent | used once, by one |
+| PaymentIntent | Customer, PaymentMethod | zero or one each |
+| PaymentIntent | Refund, Dispute | zero or more |
+| Customer | PaymentMethod | zero or more attached |
 
 ## Rules
 
@@ -56,6 +68,21 @@ Stripe's documentation (<https://docs.stripe.com>) before each becomes a require
 | BR-22 | Trials come from the Stripe price; the package reports them and sets none per checkout. | The core's trial rule. |
 | BR-23 | The hosted style is Checkout's `hosted_page` UI mode, returning the session's `url`; the embedded style is `embedded_page`, returning its `client_secret`. | Stripe's current UI mode names. |
 | BR-24 | Webhooks are verified with Stripe.net's `EventUtility` overload that takes the current time (`utcNow`, in Unix seconds), fed from the `now` the caller passes. | Stripe.net offers a clock-free check, so no hand-written verifier is needed. |
+| BR-25 | The repository ships a second package, `ArturRios.Billing.Stripe.Gateway`, implementing `ArturRios.Billing.Gateway`'s `IPaymentGateway`, `ICardGateway` and `IPixGateway` as `StripePaymentGateway`, and `IPaymentGatewayFactory` as `StripePaymentGatewayFactory`, under the company name `stripe`. It does not implement `IPixAutomaticoGateway`. Both packages are packed from one tag, at one version. | Moneta needs Stripe behind the gateway contract; Pix Automático is not available to Brazilian accounts (checked 2026-12-12). |
+| BR-26 | The gateway's settings are read under the app's prefix as `{PREFIX}_STRIPE_GATEWAY_API_KEY`, `_PUBLISHABLE_KEY`, `_WEBHOOK_SECRET` and `_CURRENCIES`; the factory takes the same four as the credential fields `api_key` and `webhook_secret` (secret), `publishable_key` and `currencies`. Both keys must be in the same mode. | The core's BR-44 and BR-45; a separate `GATEWAY_` segment keeps them apart from the provider's settings. |
+| BR-27 | A card is taken with Stripe's Payment Element and a confirmation token. Preparing the entry makes no call: it answers the publishable key and the Element's options (mode, amount, currency, whether the card is kept for later). Confirming reads the confirmation token first, then creates and confirms one PaymentIntent (Pay, PayAndSave) or SetupIntent (Save) with it, attaching the card to a customer when it is kept. | Stripe's server-side finalization flow, the one that lets the server see the card before charging it. |
+| BR-28 | A card whose issuing country is `BR` is charged only in BRL. When the currency is any other, the gateway answers Declined with `billing.card_currency_mismatch` and creates no PaymentIntent or SetupIntent: at confirmation from the confirmation token's card preview, and before an off-session charge from the saved PaymentMethod's card. | Stripe: "You can only charge Brazilian cards in BRL", with no documented error code (the core's BR-37). |
+| BR-29 | A Stripe answer maps to the gateway outcomes: success Succeeded; a card error with code `authentication_required` NeedsCustomer, with the PaymentIntent's client secret; any other card error Declined with Stripe's decline code, or its error code when there is none; any other 400, 401, 403, 404 or 409 `idempotency_error` Declined with Stripe's error code (its error type when there is none); a 409 `lock_timeout`, a 429, a 5xx, a timeout, a network failure or an answer that is not what was asked for Unavailable. | The core's BR-31 and BR-32: Unavailable only when the engine may safely retry with the same key. |
+| BR-30 | Every request's idempotency key is sent as Stripe's `Idempotency-Key`. A customer the gateway creates on the way uses a key derived from it (the SHA-256 hex of `customer:` and the key). Stripe.net's own retries are off; the engine retries. | Stripe keeps keys at least 24 hours; a retry with the same key never moves money twice (the core's BR-34). |
+| BR-31 | A PaymentIntent's status maps: `succeeded` Succeeded; `processing`, `requires_confirmation`, and `requires_action` with a Pix code to show, Pending; any other `requires_action` NeedsCustomer; `requires_payment_method` Failed after a failed attempt, Pending before one; `canceled` Canceled. `requires_capture` is never asked for, and is read as not what was asked for. | One mapping for every operation that reads a payment. |
+| BR-32 | A refund is a Stripe Refund on the PaymentIntent, in the payment's currency: the gateway reads the payment first and answers Declined with `billing.currency_not_supported` for any other currency. Its status maps: `pending` and `requires_action` Pending, `succeeded` Succeeded, `failed` and `canceled` Failed. | Stripe refunds take no currency, and would refund in the payment's. |
+| BR-33 | A Pix payment is a PaymentIntent of type `pix`, in BRL, confirmed at once with the request's expiry (`payment_method_options.pix.expires_at`); the QR code's payload, image and expiry come from its `pix_display_qr_code` next action. Pix must be activated on the Stripe account; until it is, Stripe's refusal is answered as Declined. | Stripe's Pix through the API; whether individual accounts may use it is not documented, so the owner asks Stripe. |
+| BR-34 | Gateway notifications are Stripe events verified as BR-07 and BR-24, never refused for their API version, and read as: `payment_intent.succeeded` PaymentSucceeded; `payment_intent.payment_failed` PaymentFailed; `payment_intent.requires_action` PaymentNeedsCustomer, unless it shows a Pix code (Ignored); `refund.created` and `refund.updated` by the refund's status, Succeeded or Failed (Ignored while Pending); `refund.failed` RefundFailed; `charge.dispute.created`, `.updated`, `.closed` DisputeOpened, DisputeUpdated, DisputeClosed, naming the disputed PaymentIntent; `payment_method.updated` and `payment_method.automatically_updated` MethodUpdated; `payment_method.detached` MethodRemoved; any other event Ignored. | The core's BR-39 and BR-40; the engine holds payments, not disputes, and reading makes no call. |
+| BR-35 | The request's reference is stored in the metadata of the PaymentIntent, SetupIntent and customer the gateway creates, under `reference`, unsigned, and reported from a PaymentIntent's metadata in its events. | Gateway references are not signed (the core's gateway contract); a notification is already verified by its signature. |
+| BR-36 | Removing a saved card reads the PaymentMethod, then detaches it: true when it was attached, false when Stripe no longer knows it or it is attached to no customer. | Stripe documents no error code for detaching a detached card. |
+| BR-37 | The gateway package's tests run the conformance kit's gateway suites offline, against a stub; before each release, the owner's checklist adds a run by hand against Stripe's test mode (cards, a Brazilian card in USD, 3-D Secure, refunds, Pix if enabled, webhooks through the Stripe CLI). Live keys are never used. | The real services' sandboxes need accounts CI cannot hold (Moneta's design §5.6). |
+| BR-38 | The README states the Brazilian account's limits as Stripe documents them (checked 2026-12-12): cards from about 135 currencies, Brazilian cards in BRL only, Visa and Mastercard but not American Express, a minimum charge of 0.50 BRL, settlement in BRL only, payouts after 30 days for domestic cards, 5 for international and 2 business days for Pix, and Pix Automático unavailable. | The owner and Moneta's users plan around them. |
+| BR-39 | A provider price carries one amount per currency: its own `unit_amount` and currency, and each of its `currency_options`, read in the same request. | The core's BR-42. |
 
 ## Validation Constraints
 
@@ -69,6 +96,10 @@ Stripe's documentation (<https://docs.stripe.com>) before each becomes a require
 | `_COUPON_IDS` | Optional; well-formed entries; no repeated code or id. |
 | `_SUCCESS_URL` | Required for the hosted style; absolute `https`, or `http` on localhost. |
 | `_RETURN_URL` | Required for the embedded style; absolute `https`, or `http` on localhost. |
+| `_GATEWAY_API_KEY` / `api_key` | Required; `sk_test_` or `sk_live_`; never logged. |
+| `_GATEWAY_PUBLISHABLE_KEY` / `publishable_key` | Required; `pk_test_` or `pk_live_`, in the same mode as the secret key. |
+| `_GATEWAY_WEBHOOK_SECRET` / `webhook_secret` | Required; `whsec_`; never logged. |
+| `_GATEWAY_CURRENCIES` / `currencies` | Required; comma-separated three-letter codes, at least one, none twice; stored upper-case. |
 
 ## Permissions
 
@@ -81,6 +112,11 @@ None beyond the core's: the webhook signature, the reference proof, and the key'
 - **Subscription:** `incomplete` → `active` or `incomplete_expired`; `trialing` → `active`; `active` ⇄
   `past_due` → `unpaid` or `canceled`; `active` ⇄ `paused`; any → `canceled`. Each is reported, never
   acted on, by the package.
+- **PaymentIntent (gateway):** created confirmed; `processing` → `succeeded`; `requires_action` →
+  `succeeded` once the customer completes the step or scans the Pix code; `requires_payment_method`
+  after a decline or a Pix code's expiry; `canceled`. The gateway reports each (BR-31), never acts on it.
+- **Refund:** `pending` → `succeeded`, `failed` or `canceled`; `requires_action` while Stripe waits.
+- **Saved card:** attached to a customer when saved; detached when removed, by the engine or by Stripe.
 - **Deletion:** not applicable; the package stores nothing.
 
 ## Prohibitions
@@ -89,3 +125,6 @@ None beyond the core's: the webhook signature, the reference proof, and the key'
 - Never let a Stripe.net type into the neutral contract.
 - Never verify a webhook against the system clock.
 - Never use a live key in tests; manual tests use test mode.
+- Never charge a Brazilian card in a currency other than BRL: the gateway refuses before Stripe is asked.
+- Never log a client secret, a confirmation token, a card detail or a reference.
+- Never let Stripe.net retry a gateway call on its own: the engine retries, with the same key.

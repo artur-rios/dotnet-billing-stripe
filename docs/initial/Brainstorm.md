@@ -94,3 +94,23 @@ From memory at the time of writing. Check each against Stripe's current API refe
 4. **Verify the "What needs verifying first" section** against Stripe's live docs before writing code, and record
    the differences.
 5. Use **test mode** keys only for any manual test. Never use live keys in tests.
+
+## Decided on 2026-12-12
+
+The owner chose to bill through Stripe as the seller, on a personal (CPF) Stripe Brasil account, with
+prices in BRL for customers in Brazil and USD for everyone else, and Moneta, the owner's billing engine,
+taking over every payment for the owner's apps. Moneta charges through a payment-gateway contract,
+`IPaymentGateway`, added to `ArturRios.Billing` as the package `ArturRios.Billing.Gateway`. So:
+
+- **This repository gains a second package, `ArturRios.Billing.Stripe.Gateway`**: `IPaymentGateway`
+  over Stripe's PaymentIntents, SetupIntents, the Payment Element, off-session charges, refunds,
+  disputes and Pix. It is **built first**, right after `ArturRios.Billing` and the conformance kit,
+  because Moneta waits on it.
+- **The Stripe Billing provider (`ArturRios.Billing.Stripe`) moves after it**, unchanged except that a
+  `Price` now carries one amount per currency.
+- **Managed Payments is unchanged**: still supported by the provider, still not open to sellers in
+  Brazil.
+- Stripe's documentation was checked on 2026-12-12 (the sources are cited in the Technology Stack
+  Document). Brazilian cards can only be charged in BRL, and Stripe documents no error code for trying,
+  so the gateway checks the card's issuing country itself. Pix Automático is not available to Brazilian
+  accounts, so the gateway does not offer it.

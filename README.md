@@ -8,9 +8,13 @@ Stripe also offers a merchant-of-record service of its own, **Managed Payments**
 supports both models, and the app chooses one in its settings. It is new code, written against the
 contract the Paddle extraction settles.
 
+The repository also ships **`ArturRios.Billing.Stripe.Gateway`**, which puts Stripe behind
+`ArturRios.Billing.Gateway`'s `IPaymentGateway`: the contract Moneta, the owner's billing engine,
+charges cards and Pix through. It is built first (see [Roadmap](#roadmap)).
+
 > **Status:** specification complete, implementation not started. There is no code yet: this
-> repository holds the specification, and `ArturRios.Billing.Stripe` is not on nuget.org until its
-> first release, `0.1.0`.
+> repository holds the specification, and neither package is on nuget.org until their first
+> release, `0.1.0`.
 
 ## What it does
 
@@ -34,6 +38,18 @@ contract the Paddle extraction settles.
   secret, the price-id map, the webhook events to register, and what each merchant model means for
   the app's owner.
 
+In `ArturRios.Billing.Stripe.Gateway`:
+
+- Takes a card with Stripe's Payment Element and confirms it on the server, to pay, pay and save, or
+  save; charges saved cards off-session; starts Pix payments; refunds; reads payments; removes saved
+  cards; and reads Stripe's events as neutral gateway notifications.
+- Refuses to charge a card issued in Brazil in anything but BRL (`billing.card_currency_mismatch`),
+  checking the card's country before Stripe is asked, since Stripe charges Brazilian cards in BRL only.
+- Registers one account from settings, or one gateway per seller account through
+  `StripePaymentGatewayFactory`.
+- Never throws for a Stripe answer, and answers Unavailable only when a retry with the same
+  idempotency key is safe.
+
 ## What it doesn't do
 
 - Store anything, act on events, or hold billing policy: those stay in each app.
@@ -41,21 +57,35 @@ contract the Paddle extraction settles.
 - Register for, calculate or file taxes in the direct model: that is the owner's business, not code.
   Stripe Tax, if used, is switched on through the package's settings; the filing stays the owner's.
 - Write the apps' terms of service and refund policy, which differ between the two models.
+- In the gateway: hold subscriptions, schedules or retries (Moneta does), or offer Pix Automático,
+  which Stripe does not offer to Brazilian accounts.
 
 ## Family
 
-`ArturRios.Billing` is one package of five, each in its own repository on Forgejo:
+Both packages belong to the `ArturRios.Billing` family, on Forgejo:
 
 | Repository | Package | Role |
 |---|---|---|
-| [`dotnet-billing`](https://git.techcraftsmen.net/artur-rios/dotnet-billing) | `ArturRios.Billing` | The contract: interface, neutral types, null provider and shared helpers |
-| [`dotnet-billing-testing`](https://git.techcraftsmen.net/artur-rios/dotnet-billing-testing) | `ArturRios.Billing.Testing` | The conformance kit every provider's tests run |
+| [`dotnet-billing`](https://git.techcraftsmen.net/artur-rios/dotnet-billing) | `ArturRios.Billing` | The provider contract: interface, neutral types, null provider and shared helpers |
+| [`dotnet-billing`](https://git.techcraftsmen.net/artur-rios/dotnet-billing) | `ArturRios.Billing.Gateway` | The payment-gateway contract a billing engine (Moneta) uses to move money |
+| [`dotnet-billing-testing`](https://git.techcraftsmen.net/artur-rios/dotnet-billing-testing) | `ArturRios.Billing.Testing` | The conformance kit every provider's and gateway's tests run, and the fake gateway |
 | [`dotnet-billing-paddle`](https://git.techcraftsmen.net/artur-rios/dotnet-billing-paddle) | `ArturRios.Billing.Paddle` | Paddle Billing, merchant of record; extracted from Heimdall |
 | [`dotnet-billing-polar`](https://git.techcraftsmen.net/artur-rios/dotnet-billing-polar) | `ArturRios.Billing.Polar` | Polar, merchant of record |
-| [`dotnet-billing-stripe`](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe) | `ArturRios.Billing.Stripe` | Stripe, as the seller or with Managed Payments |
+| [`dotnet-billing-stripe`](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe) | `ArturRios.Billing.Stripe` | Stripe Billing, as the seller or with Managed Payments |
+| [`dotnet-billing-stripe`](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe) | `ArturRios.Billing.Stripe.Gateway` | Stripe behind the payment-gateway contract |
+| `dotnet-billing-moneta` (not created yet) | `ArturRios.Billing.Moneta` | Moneta behind the provider contract |
 
-They are built in that order: the contract first, then the conformance kit, then the Paddle package,
-which sets the pattern, and then Polar and Stripe.
+They are built in this order (decided on 2026-12-12, see the
+[Stripe-first billing design](https://git.techcraftsmen.net/artur-rios/moneta-docs/src/branch/develop/docs/superpowers/specs/2026-12-12-stripe-first-billing-design.md)):
+
+1. `dotnet-billing`'s two packages;
+2. the conformance kit;
+3. this repository's gateway package (M-01, M-06 and M-07 below);
+4. Moneta;
+5. `ArturRios.Billing.Moneta`;
+6. Heimdall.
+
+The Paddle, Polar and Stripe Billing provider packages (M-02 to M-05 here) come after.
 
 ## Specifications
 
@@ -112,6 +142,37 @@ terms and refund policy differ between the two models. The [System Requirements
 Document](docs/requirements/System%20Requirements%20Document.md) gives every setting's format and
 the overload that takes a ready options object.
 
+### The gateway package
+
+```bash
+dotnet add package ArturRios.Billing.Stripe.Gateway
+```
+
+```csharp
+// One account, from settings read as MYAPP_STRIPE_GATEWAY_*:
+services.AddStripePaymentGateway(Environment.GetEnvironmentVariable, "MYAPP");
+// Or one gateway per seller account, created from stored credentials:
+services.AddStripePaymentGatewayFactory();
+```
+
+| Setting | Factory field | Meaning |
+|---|---|---|
+| `{PREFIX}_STRIPE_GATEWAY_API_KEY` | `api_key` | The secret key, `sk_test_` or `sk_live_`. |
+| `{PREFIX}_STRIPE_GATEWAY_PUBLISHABLE_KEY` | `publishable_key` | The publishable key, `pk_test_` or `pk_live_`, in the same mode; the browser's Payment Element uses it. |
+| `{PREFIX}_STRIPE_GATEWAY_WEBHOOK_SECRET` | `webhook_secret` | The gateway endpoint's signing secret, `whsec_…`. |
+| `{PREFIX}_STRIPE_GATEWAY_CURRENCIES` | `currencies` | The currencies to charge, such as `BRL,USD`. |
+
+The gateway's webhook endpoint is its own, registered at the pinned API version with the events the
+System Requirements Document lists (FR-GN-07). Pix must be activated on the Stripe account. As
+Stripe documented on 2026-12-12, a Brazilian account:
+
+- charges cards in about 135 currencies, but Brazilian cards in BRL only;
+- takes Visa and Mastercard, but not American Express;
+- has a minimum charge of 0.50 BRL, and settles in BRL only;
+- pays out 30 days after a domestic card payment, 5 days after an international one, and 2 business
+  days after Pix;
+- cannot use Pix Automático.
+
 ## Testing
 
 To work on the package itself, clone it from Forgejo:
@@ -135,7 +196,9 @@ Every test carries a `Category` trait, so each kind can be run on its own:
 | Unit | `dotnet test src/ArturRios.Billing.Stripe.sln --filter "Category=Unit"` |
 
 The suite covers unit tests, the conformance kit included, run once under each merchant model
-against a stubbed Stripe API; manual tests use test-mode keys only. Every use case is expected to
+against a stubbed Stripe API, and the kit's gateway suites against the gateway package. Before each
+release, the gateway is also tried by hand against Stripe's test mode, with the Stripe CLI forwarding
+events; manual tests use test-mode keys only. Every use case is expected to
 ship with its tests before its pull request is opened.
 
 ## Roadmap
@@ -147,8 +210,11 @@ ship with its tests before its pull request is opened.
 | [M-03 — Webhooks](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/milestone/121) | The provider reads its signed webhooks into neutral subscription and purchase events. | M-01, M-02 | 1 | 0 / 1 closed |
 | [M-04 — Subscription management](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/milestone/122) | An app can change a subscription's plan or quantity, cancel it, and ask whether the provider canceled it. | M-01, M-02 | 4 | 0 / 4 closed |
 | [M-05 — Portal and prices](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/milestone/123) | An app can open the customer portal and read the prices of its plans and products. | M-01, M-02 | 2 | 0 / 2 closed |
+| [M-06 — Gateway: cards and saved methods](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/milestone/133) | A billing engine can register the gateway, take a card with the Payment Element (paying, saving or both, refusing Brazilian cards outside BRL), charge saved cards off-session, read payments and remove saved cards. | M-01 | 4 | 0 / 4 closed |
+| [M-07 — Gateway: Pix, refunds and notifications](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/milestone/134) | A billing engine can start Pix payments, refund payments and read Stripe's events as gateway notifications. | M-01, M-06 | 3 | 0 / 3 closed |
 
-The counts are as of when the milestones were created. The milestone pages on Forgejo are the live
+Build order: M-01, then M-06 and M-07, which Moneta waits on; then M-02 to M-05, the Stripe Billing
+provider. The counts are as of when the milestones were created. The milestone pages on Forgejo are the live
 view.
 
 ## Backlog
@@ -189,6 +255,23 @@ view.
 |---|---|---|---|
 | [#11](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/11) | UC-09 — Open the customer portal | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) | open |
 | [#12](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/12) | UC-10 — Read prices | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) | open |
+
+### M-06 — Gateway: cards and saved methods
+
+| Issue | Work | Spec | Status |
+|---|---|---|---|
+| [#14](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/14) | UC-12 — Register the gateway | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) | open |
+| [#15](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/15) | UC-13 — Take a card | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) | open |
+| [#16](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/16) | UC-14 — Charge a saved card | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) | open |
+| [#17](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/17) | UC-17 — Read a payment and remove a saved card | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) | open |
+
+### M-07 — Gateway: Pix, refunds and notifications
+
+| Issue | Work | Spec | Status |
+|---|---|---|---|
+| [#18](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/18) | UC-15 — Start a Pix payment | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) | open |
+| [#19](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/19) | UC-16 — Refund a payment | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) | open |
+| [#20](https://git.techcraftsmen.net/artur-rios/dotnet-billing-stripe/issues/20) | UC-18 — Read a gateway notification | [Use Case Specification](docs/requirements/Use%20Case%20Specification%20Document.md) | open |
 
 ## Contributing
 

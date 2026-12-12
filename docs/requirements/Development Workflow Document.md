@@ -21,9 +21,11 @@ are protected: work reaches them only through pull requests.
 
 ### 1.1 Order within the family
 
-This repository starts once `ArturRios.Billing`, `ArturRios.Billing.Testing` and
-`ArturRios.Billing.Paddle` have versions it can reference; the Paddle package is the pattern for
-options, results, logging and tests. Only the billing libraries are worked on here; moving an app onto
+Since 2026-12-12 the gateway package comes first: the foundation (M-01) and the gateway milestones
+(M-06, M-07) start once `ArturRios.Billing`, `ArturRios.Billing.Gateway` and `ArturRios.Billing.Testing`
+have versions it can reference, because Moneta waits on them. The provider milestones (M-02 to M-05)
+follow, once `ArturRios.Billing.Paddle` has a version too; the Paddle package is the pattern for the
+provider's options, results, logging and tests. Only the billing libraries are worked on here; moving an app onto
 them happens in that app's own repository.
 
 ## 2. Workflow at a glance
@@ -165,7 +167,9 @@ After the merge, **ask** before finishing; then set the issue to **Done** and **
 
 Releases are the owner's call and follow `CONTRIBUTING.md`: a CHANGELOG pull request into `develop`,
 then `release/x.y.z` into `main`, and the owner's annotated version tag on the merge commit, which
-publishes the package to nuget.org. A release is confirmed when its version is listed on nuget.org.
+publishes both packages to nuget.org. Before the release pull request into `main`, the owner runs the
+gateway's by-hand checks against Stripe's test mode (FR-GR-21). A release is confirmed when both
+packages' versions are listed on nuget.org.
 
 ## 5. Definition of Done
 

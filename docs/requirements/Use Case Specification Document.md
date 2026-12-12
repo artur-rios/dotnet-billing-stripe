@@ -22,7 +22,9 @@ outcomes appear as alternative flows below where they matter.
 | --- | --- |
 | **Consuming app** | A .NET app that registers the package and calls `IBillingProvider`. It holds every operation. |
 | **App operator** | Whoever supplies the app's settings: the API key, signing secret, maps and choices. |
-| **Stripe** | The external payment provider: answers the API calls and sends the webhooks the app passes to `ReadWebhook`. |
+| **Stripe** | The external payment provider: answers the API calls and sends the webhooks the app passes to `ReadWebhook`, and the engine to `ReadNotificationAsync`. |
+| **Billing engine** | A .NET service, Moneta first, that registers the gateway package and calls `IPaymentGateway`; it holds every gateway operation. |
+| **Customer's browser** | Runs Stripe.js and the Payment Element on the engine's page, and returns the confirmation token. |
 
 ### 1.3 Use Case Overview
 
@@ -60,6 +62,16 @@ graph LR
         UC11[UC-11: Read a webhook]
     end
 
+    subgraph "Gateway"
+        UC12[UC-12: Register the gateway]
+        UC13[UC-13: Take a card]
+        UC14[UC-14: Charge a saved card]
+        UC15[UC-15: Start a Pix payment]
+        UC16[UC-16: Refund a payment]
+        UC17[UC-17: Read a payment and remove a saved card]
+        UC18[UC-18: Read a gateway notification]
+    end
+
     OPS --> UC01
     APP --> UC01
     APP --> UC02
@@ -73,6 +85,16 @@ graph LR
     APP --> UC10
     APP --> UC11
     STRIPE --> UC11
+    ENG(("Billing engine")) --> UC12
+    OPS --> UC12
+    ENG --> UC13
+    BRW(("Customer's browser")) --> UC13
+    ENG --> UC14
+    ENG --> UC15
+    ENG --> UC16
+    ENG --> UC17
+    ENG --> UC18
+    STRIPE --> UC18
 ```
 
 ---
@@ -375,7 +397,7 @@ graph LR
 | **ID** | UC-10 |
 | **Name** | Read prices |
 | **Actors** | Consuming app, Stripe |
-| **Description** | The app reads the amount and currency of every mapped plan and product, to show them. |
+| **Description** | The app reads the amounts and currencies of every mapped plan and product, to show them. |
 | **Preconditions** | The provider is registered. |
 | **Postconditions** | The app has one `Price` per plan map entry and cycle. |
 | **Requirements** | FR-PR-01, FR-PR-02, FR-PR-03, FR-PR-04, FR-CA-01 through FR-CA-10 |
@@ -383,15 +405,16 @@ graph LR
 **Main Flow**
 
 1. The app calls `GetPricesAsync`.
-2. The system reads each mapped price id.
-3. The system returns Ok with a `Price` per id: its code, its cycle (none for a one-off product), its
-   `unit_amount` and its currency in upper case.
+2. The system reads each mapped price id, with its currency options.
+3. The system returns Ok with a `Price` per id: its code, its cycle (none for a one-off product), and
+   one `PriceAmount` for the price's own currency and one for each of its currency options, each
+   currency in upper case.
 
 **Alternative Flows**
 
 | ID | Condition | Outcome |
 | --- | --- | --- |
-| AF-01 | A mapped price has no `unit_amount` | Unavailable for the whole call. |
+| AF-01 | A mapped price, or one of its currency options, has no `unit_amount` | Unavailable for the whole call. |
 | AF-02 | Stripe knows no such price | Rejected with Stripe's error code, for the whole call. |
 | AF-03 | Stripe fails, times out or is unreachable on any read | Unavailable for the whole call. |
 
@@ -435,6 +458,231 @@ graph LR
 
 ---
 
+### UC-12: Register the gateway
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-12 |
+| **Name** | Register the gateway |
+| **Actors** | Billing engine, App operator, Stripe |
+| **Description** | The engine registers Stripe behind the gateway contract, either one account from settings or a factory that creates one gateway per seller account from its credentials, and checks the credentials with Stripe. |
+| **Preconditions** | The engine references `ArturRios.Billing.Stripe.Gateway`; the operator holds a Stripe account's keys, signing secret and currencies. |
+| **Postconditions** | `IPaymentGateway`, `ICardGateway` and `IPixGateway` resolve to a `StripePaymentGateway`, or `IPaymentGatewayFactory` to `StripePaymentGatewayFactory`; the credentials are known good. |
+| **Requirements** | FR-GR-01 through FR-GR-09, FR-GR-17, FR-GR-19 through FR-GR-22 |
+
+**Main Flow**
+
+1. The engine calls `AddStripePaymentGateway(read, prefix)`, or `AddStripePaymentGatewayFactory()`.
+2. From settings, the system reads `{PREFIX}_STRIPE_GATEWAY_API_KEY`, `_PUBLISHABLE_KEY`,
+   `_WEBHOOK_SECRET` and `_CURRENCIES`, checks each, and registers the gateway, with no network call.
+3. Through the factory, the engine reads `CredentialFields`, asks the seller for them, and calls
+   `Create`; the system checks them the same way and answers Succeeded with the account's gateway.
+4. The engine calls `CheckCredentialsAsync`; the system reads Stripe's balance and answers Succeeded
+   with true.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | A setting is missing or malformed, or the two keys are of different modes. | Registration fails, naming the setting and never its value. |
+| AF-02 | A credential field is missing or malformed. | `Create` answers Declined with `billing.credentials_invalid`, naming the field, with no call to Stripe. |
+| AF-03 | Stripe refuses the secret key. | `CheckCredentialsAsync` answers Declined with Stripe's code. |
+| AF-04 | Stripe fails, times out or is unreachable. | `CheckCredentialsAsync` answers Unavailable. |
+
+---
+
+### UC-13: Take a card
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-13 |
+| **Name** | Take a card |
+| **Actors** | Billing engine, Customer's browser, Stripe |
+| **Description** | The engine shows Stripe's Payment Element, and the customer types a card; the system confirms it on the server, paying, paying and saving, or saving it, and refuses a Brazilian card in any currency but BRL before Stripe is asked. |
+| **Preconditions** | UC-12 is done. |
+| **Postconditions** | A payment exists at Stripe, a card is saved to a customer, or both; or nothing was created. |
+| **Requirements** | FR-GC-01 through FR-GC-09, FR-GS-07, FR-GR-10 through FR-GR-16, FR-GR-18 |
+
+**Main Flow**
+
+1. The engine calls `PrepareCardEntryAsync` with the amount, the mode and its reference; the system
+   answers the publishable key and the Element's options, with no call to Stripe.
+2. The browser shows the Payment Element, the customer types a card, and Stripe.js returns a
+   confirmation token, which the engine passes to `ConfirmCardAsync` with its idempotency key.
+3. The system reads the token's card preview; the card is not Brazilian, or the currency is BRL.
+4. Saving with no customer, the system creates one; then it creates and confirms the PaymentIntent, or
+   the SetupIntent in Save mode.
+5. The system answers Succeeded with the payment and, when saving, the saved card with its issuing
+   country.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The card's issuing country is `BR` and the currency is not BRL. | Declined with `billing.card_currency_mismatch`; no intent is created. |
+| AF-02 | The issuer asks for 3-D Secure. | NeedsCustomer with the client secret; the browser runs `handleNextAction` and the payment settles by a notification. |
+| AF-03 | The card is declined. | Declined with Stripe's decline code. |
+| AF-04 | The token is unknown, used or expired. | Declined with Stripe's code. |
+| AF-05 | The token's preview is not a card. | Unavailable. |
+| AF-06 | The request is invalid, such as a zero amount to pay or a currency the gateway does not list. | Declined with the validator's `billing.` code, with no call to Stripe. |
+| AF-07 | Stripe fails, times out or is unreachable. | Unavailable; the engine retries with the same idempotency key. |
+| AF-08 | The PaymentIntent is still `processing`. | Succeeded with the payment Pending. |
+
+---
+
+### UC-14: Charge a saved card
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-14 |
+| **Name** | Charge a saved card |
+| **Actors** | Billing engine, Stripe |
+| **Description** | The engine charges a saved card with the customer absent, for a renewal or a retry; the system refuses a Brazilian card in any currency but BRL before charging. |
+| **Preconditions** | UC-12 is done; a card was saved by UC-13. |
+| **Postconditions** | A payment exists at Stripe, or none was created. |
+| **Requirements** | FR-GS-01, FR-GS-02, FR-GS-03, FR-GS-04, FR-GS-07, FR-GR-10 through FR-GR-16, FR-GR-18 |
+
+**Main Flow**
+
+1. The engine calls `ChargeSavedMethodAsync` with the card, its customer, the amount, its reference and
+   an idempotency key.
+2. The system reads the saved card: not Brazilian, or the currency is BRL.
+3. The system creates and confirms an off-session PaymentIntent.
+4. The system answers Succeeded with the payment, carrying the card charged.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The card's issuing country is `BR` and the currency is not BRL. | Declined with `billing.card_currency_mismatch`; no PaymentIntent is created. |
+| AF-02 | The issuer asks for authentication (`authentication_required`). | NeedsCustomer with the client secret, the payment NeedsCustomer; the engine brings the customer back. |
+| AF-03 | The card is declined. | Declined with Stripe's decline code. |
+| AF-04 | Stripe fails, times out or is unreachable. | Unavailable; a retry with the same key charges at most once. |
+
+---
+
+### UC-15: Start a Pix payment
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-15 |
+| **Name** | Start a Pix payment |
+| **Actors** | Billing engine, Stripe |
+| **Description** | The engine starts a Pix payment in BRL; the system answers the QR code and its copy-and-paste payload, which the customer pays in their bank app before it expires. |
+| **Preconditions** | UC-12 is done; Pix is activated on the Stripe account. |
+| **Postconditions** | A Pix PaymentIntent awaits the customer, Pending. |
+| **Requirements** | FR-GX-01 through FR-GX-06, FR-GR-10 through FR-GR-16, FR-GR-18 |
+
+**Main Flow**
+
+1. The engine calls `StartPixPaymentAsync` with the amount in BRL, its reference, the expiry and an
+   idempotency key.
+2. The system creates and confirms a Pix PaymentIntent expiring then.
+3. The system answers Succeeded with the payment id, the payload, the QR code image and the expiry.
+4. The customer pays; the payment settles by a notification (UC-18) or `GetPaymentAsync` (UC-17).
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The currency is not BRL. | Declined with `billing.pix_currency_invalid`, with no call to Stripe. |
+| AF-02 | Pix is not activated on the account, or Stripe refuses the expiry. | Declined with Stripe's code. |
+| AF-03 | The answer carries no QR code. | Unavailable. |
+| AF-04 | The code expires unpaid. | The payment ends Failed, reported by `payment_intent.payment_failed`. |
+| AF-05 | Stripe fails, times out or is unreachable. | Unavailable. |
+
+---
+
+### UC-16: Refund a payment
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-16 |
+| **Name** | Refund a payment |
+| **Actors** | Billing engine, Stripe |
+| **Description** | The engine refunds a payment, whole or in part, in the payment's currency. |
+| **Preconditions** | UC-12 is done; the payment succeeded. |
+| **Postconditions** | A refund exists at Stripe, or none was created. |
+| **Requirements** | FR-GF-01 through FR-GF-04, FR-GR-10 through FR-GR-16, FR-GR-18 |
+
+**Main Flow**
+
+1. The engine calls `RefundAsync` with the payment id, the amount and an idempotency key.
+2. The system reads the payment: the currency is the payment's.
+3. The system creates the refund and answers Succeeded with its id, amount and state.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The currency is not the payment's. | Declined with `billing.currency_not_supported`; no refund is created. |
+| AF-02 | Stripe does not know the payment. | Declined with `resource_missing`. |
+| AF-03 | The amount is beyond what is left to refund. | Declined with Stripe's code. |
+| AF-04 | The refund is still pending. | Succeeded with the refund Pending; it settles by a notification. |
+| AF-05 | Stripe fails, times out or is unreachable. | Unavailable. |
+
+---
+
+### UC-17: Read a payment and remove a saved card
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-17 |
+| **Name** | Read a payment and remove a saved card |
+| **Actors** | Billing engine, Stripe |
+| **Description** | The engine reads a payment's current state, to settle one a notification has not, and removes a saved card the customer no longer wants. |
+| **Preconditions** | UC-12 is done. |
+| **Postconditions** | The engine knows the payment's state; the card is detached. |
+| **Requirements** | FR-GS-05, FR-GS-06, FR-GS-07, FR-GR-10 through FR-GR-16, FR-GR-18 |
+
+**Main Flow**
+
+1. The engine calls `GetPaymentAsync`; the system reads the PaymentIntent and answers its state.
+2. The engine calls `RemoveSavedMethodAsync`; the system reads the card, finds it attached, detaches it
+   and answers Succeeded with true.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | Stripe does not know the payment. | Declined with `resource_missing`. |
+| AF-02 | Stripe no longer knows the card, or it is attached to no customer. | Succeeded with false. |
+| AF-03 | A Pix payment awaits the customer. | Pending. |
+| AF-04 | Stripe fails, times out or is unreachable. | Unavailable. |
+
+---
+
+### UC-18: Read a gateway notification
+
+| Field | Value |
+| --- | --- |
+| **ID** | UC-18 |
+| **Name** | Read a gateway notification |
+| **Actors** | Billing engine, Stripe |
+| **Description** | The engine passes a webhook Stripe sent to its gateway endpoint; the system verifies it against the engine's `now` and reads it as a neutral gateway event, never acting on it. |
+| **Preconditions** | UC-12 is done; the endpoint is registered with the events of FR-GN-07. |
+| **Postconditions** | The engine holds an Accepted event, or knows to refuse or ignore the request. |
+| **Requirements** | FR-GN-01 through FR-GN-07 |
+
+**Main Flow**
+
+1. The engine calls `ReadNotificationAsync` with the headers, the body and `now`.
+2. The system verifies `Stripe-Signature` within 300 seconds of `now`.
+3. The system maps the event and answers Accepted with its type, Stripe's event id, the object's id,
+   the reference and the time it occurred.
+
+**Alternative Flows**
+
+| ID | Condition | Outcome |
+| --- | --- | --- |
+| AF-01 | The header is missing, no signature matches, or the timestamp is outside the tolerance. | Refused. |
+| AF-02 | The verified body is not an event. | Refused. |
+| AF-03 | The event is one the gateway does not map, or a Pix code to show, or a refund still pending. | Ignored. |
+| AF-04 | A dispute event. | Accepted, naming the disputed payment. |
+| AF-05 | The event's API version differs from the pinned one. | Read as usual. |
+
+---
+
 ## 3. Use Case — Requirements Traceability
 
 | Use Case | Requirements |
@@ -450,6 +698,13 @@ graph LR
 | UC-09: Open the customer portal | FR-PO-01, FR-PO-02, FR-PO-03, FR-CA-01 through FR-CA-10 |
 | UC-10: Read prices | FR-PR-01, FR-PR-02, FR-PR-03, FR-PR-04, FR-CA-01 through FR-CA-10 |
 | UC-11: Read a webhook | FR-WH-01 through FR-WH-12, FR-SU-10 through FR-SU-14 |
+| UC-12: Register the gateway | FR-GR-01 through FR-GR-09, FR-GR-17, FR-GR-19 through FR-GR-22 |
+| UC-13: Take a card | FR-GC-01 through FR-GC-09, FR-GS-07, FR-GR-10 through FR-GR-16, FR-GR-18 |
+| UC-14: Charge a saved card | FR-GS-01 through FR-GS-04, FR-GS-07, FR-GR-10 through FR-GR-16, FR-GR-18 |
+| UC-15: Start a Pix payment | FR-GX-01 through FR-GX-06, FR-GR-10 through FR-GR-16, FR-GR-18 |
+| UC-16: Refund a payment | FR-GF-01 through FR-GF-04, FR-GR-10 through FR-GR-16, FR-GR-18 |
+| UC-17: Read a payment and remove a saved card | FR-GS-05, FR-GS-06, FR-GS-07, FR-GR-10 through FR-GR-16, FR-GR-18 |
+| UC-18: Read a gateway notification | FR-GN-01 through FR-GN-07 |
 
 ---
 
@@ -496,3 +751,23 @@ stateDiagram-v2
 
 The package reports these transitions as Stripe sends them and never causes one except through UC-05,
 UC-06 and UC-07.
+
+### 4.3 Gateway PaymentIntent Lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Processing : confirmed, card accepted, settling
+    [*] --> RequiresAction : 3-D Secure, or a Pix code to pay
+    [*] --> Succeeded : confirmed and paid
+    [*] --> RequiresPaymentMethod : declined
+    Processing --> Succeeded
+    RequiresAction --> Succeeded : customer completes the step, or pays the Pix code
+    RequiresAction --> RequiresPaymentMethod : step fails, or the Pix code expires
+    RequiresPaymentMethod --> Canceled : canceled
+    Succeeded --> [*]
+    Canceled --> [*]
+```
+
+The gateway reports each as BR-31 maps it — Processing Pending, RequiresAction NeedsCustomer (Pending
+for a Pix code), Succeeded Succeeded, RequiresPaymentMethod Failed, Canceled Canceled — and never
+causes a transition except by UC-13 to UC-16.
