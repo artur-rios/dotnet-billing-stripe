@@ -113,11 +113,11 @@ dotnet-billing-stripe/
 | IR-02 | The packable project shall have the PackageId `ArturRios.Billing.Stripe`, target the framework of the Technology Stack Document, generate its XML documentation file, and start at version `0.1.0`. |
 | IR-03 | The packable project shall reference `ArturRios.Billing` and Stripe.net; the test project shall reference the packable project and `ArturRios.Billing.Testing`. |
 | IR-04 | The test project shall use the test tools of the Technology Stack Document, and the empty suite shall pass with `dotnet test src/ArturRios.Billing.Stripe.sln`. |
-| IR-05 | `ci/test.sh` shall restore, check formatting with `dotnet format --verify-no-changes`, build in Release, and fail on any test without a `Category` trait. |
+| IR-05 | `ci/test.sh` shall restore, check formatting with `dotnet format --verify-no-changes`, build in Release, and fail on any test without a `Category` trait. The `coverage` check runs it first; it runs no test itself. |
 | IR-06 | `ci/coverage.sh` shall run every test once with coverage, fail if any test is skipped, and build the HTML coverage report. |
 | IR-07 | `ci/pack.sh` shall pack the package with the version of the owner's release tag, and fail when the project's `<Version>` differs. |
 | IR-08 | `ci/branch-policy.sh` shall check that a `release/x.y.z` pull request into `main` carries `x.y.z` in `<Version>`. |
-| IR-09 | `yggdrasil.yml` shall declare the `test` and `coverage` checks, the branch policy, the docs site's `deploy.inputs: [coverage]`, and `publish.nuget`, as `dotnet-jwt`'s does. |
+| IR-09 | `yggdrasil.yml` shall declare the `coverage` check alone, which runs `ci/test.sh` before the tests (there is no separate `test` check, as in `dotnet-jwt`), the branch policy, the docs site's `deploy.inputs: [coverage]`, and `publish.nuget`, as `dotnet-jwt`'s does. |
 | IR-10 | The repository shall carry `CONTRIBUTING.md` (branching and release flow), `CHANGELOG.md` (Keep a Changelog), `LICENSE` (Artur Rios Attribution License), `.editorconfig` and `renovate.json`, from `dotnet-jwt`. |
 | IR-11 | The repository shall carry a Hugo documentation site under `docs/` and its `Dockerfile`, serving the coverage report at `/coverage-report/`, as `dotnet-jwt` does. |
 | IR-12 | The README shall cover: setting up Stripe in test mode and live; the API key and its mode; registering the webhook endpoint at the pinned API version with the events the package reads; the signing secret; the price and coupon maps; both checkout styles and the `_SUCCESS_URL` and `_RETURN_URL` they need; Stripe Tax; and both merchant models, with Managed Payments' limits as Stripe documented them on 2026-12-10 (eligible seller locations, Brazil not among them; digital products only, each with an eligible tax code; Checkout only). |
@@ -177,7 +177,7 @@ code.
 | Environment | Purpose | Differences |
 | --- | --- | --- |
 | Local | Development and the test suite | Stripe is a stub; no key or network is needed. |
-| CI (Jenkins) | The `test` and `coverage` checks on every pull request, packing on the owner's tag | Runs in the .NET SDK image of the Technology Stack Document, through `yggdrasil.yml`. |
+| CI (Jenkins) | The `coverage` check on every pull request, packing on the owner's tag | Runs in the .NET SDK image of the Technology Stack Document, through `yggdrasil.yml`. |
 | Stripe test mode | Manual checks before a release | An `sk_test_` key and a test-mode webhook endpoint; never used by the suite. The gateway's run follows FR-GR-21, with the Stripe CLI forwarding events. |
 | Stripe live mode | Apps in production | An `sk_live_` key, set by each app; never used by this repository. |
 
@@ -185,8 +185,8 @@ code.
 
 ## 6. Build & Delivery
 
-- **Pull requests** into `develop` and `main` must pass the `test` and `coverage` checks and the branch
-  policy, which Jenkins runs and reports to Forgejo as commit statuses.
+- **Pull requests** into `develop` and `main` must pass the `coverage` check (format, build, test
+  categories, then every test with coverage) and the branch policy, which Jenkins runs and reports to Forgejo as commit statuses.
 - **Docs site:** its deploy takes the `coverage` check's report as input and serves it at
   `/coverage-report/`.
 - **Releases** are the owner's: a CHANGELOG pull request into `develop`, then `release/x.y.z` into

@@ -26,6 +26,11 @@ Versions were taken on 2026-12-10 from `dotnet-jwt`, the house reference library
 Renovate (`renovate.json`) keeps them current after that; a version it moves changes here in the same
 pull request.
 
+The `Microsoft.Extensions.*` packages are pinned at the foundation to `10.0.16`, the `net10.0` servicing
+line `ArturRios.Billing` and `ArturRios.Billing.Testing` 0.1.0 use, rather than the `11.0` line: the
+packages target `net10.0`, and one line across the family keeps an app from mixing both. The test
+adapter and framework take the versions Renovate had moved `dotnet-billing` to.
+
 ---
 
 ## 2. Platform & Language
@@ -54,9 +59,9 @@ pull request.
 | Package | Version | Used by | Role |
 | --- | --- | --- | --- |
 | **Stripe.net** | `53.2.1` | both packages | Stripe's official .NET library: Checkout Sessions, subscriptions, billing portal sessions and prices for the provider; confirmation tokens, PaymentIntents, SetupIntents, customers, PaymentMethods and refunds for the gateway; webhook verification through `EventUtility` for both. Its types never leave either package. Latest stable on nuget.org on 2026-12-12. |
-| **Microsoft.Extensions.DependencyInjection.Abstractions** | latest stable at implementation time | both packages | `IServiceCollection`, for `AddStripeBilling(...)`, `AddStripePaymentGateway(...)` and `AddStripePaymentGatewayFactory()`. |
-| **Microsoft.Extensions.Http** | latest stable at implementation time | both packages | `IHttpClientFactory`, whose `HttpClient` Stripe.net's `SystemNetHttpClient` wraps, with the factory's default loggers removed. |
-| **Microsoft.Extensions.Logging.Abstractions** | latest stable at implementation time | both packages | `ILogger<T>`, for each package's own log lines. |
+| **Microsoft.Extensions.DependencyInjection.Abstractions** | `10.0.16` | both packages | `IServiceCollection`, for `AddStripeBilling(...)`, `AddStripePaymentGateway(...)` and `AddStripePaymentGatewayFactory()`. |
+| **Microsoft.Extensions.Http** | `10.0.16` | both packages | `IHttpClientFactory`, whose `HttpClient` Stripe.net's `SystemNetHttpClient` wraps, with the factory's default loggers removed. |
+| **Microsoft.Extensions.Logging.Abstractions** | `10.0.16` | both packages | `ILogger<T>`, for each package's own log lines. |
 
 ---
 
@@ -132,8 +137,8 @@ list of the tools and versions.
 
 | Concern | Technology | Version | How it is used |
 | --- | --- | --- | --- |
-| Test framework | xUnit v3 (`xunit.v3.mtp-off`) | `4.0.3` | Test classes, `[Fact]`/`[Theory]`, `[Trait("Category", "Unit")]`. |
-| Test adapter | `xunit.runner.visualstudio` | `4.0.1` | Runs xUnit v3 under `dotnet test`. |
+| Test framework | xUnit v3 (`xunit.v3.mtp-off`) | `4.0.4` | Test classes, `[Fact]`/`[Theory]`, `[Trait("Category", "Unit")]`. |
+| Test adapter | `xunit.runner.visualstudio` | `4.0.2` | Runs xUnit v3 under `dotnet test`. |
 | Test SDK | `Microsoft.NET.Test.Sdk` | `18.12.0` | The `dotnet test` host. |
 | Coverage collector | `coverlet.collector` | `10.1.1` | `--collect:"XPlat Code Coverage"` in `ci/coverage.sh`. |
 | Coverage report | ReportGenerator (`dotnet-reportgenerator-globaltool`) | `5.6.0` | HTML report built by `ci/coverage.sh`, served by the docs site. |
@@ -155,11 +160,11 @@ list of the tools and versions.
 | First-party (tests) | ArturRios.Billing.Testing | `0.1.0` |
 | Provider SDK | Stripe.net | `53.2.1` |
 | Provider API | Stripe API version | `2026-11-18.endive`, as Stripe.net pins it |
-| Extensions | Microsoft.Extensions.DependencyInjection.Abstractions | latest stable at implementation time |
-| Extensions | Microsoft.Extensions.Http | latest stable at implementation time |
-| Extensions | Microsoft.Extensions.Logging.Abstractions | latest stable at implementation time |
-| Testing | xunit.v3.mtp-off | `4.0.3` |
-| Testing | xunit.runner.visualstudio | `4.0.1` |
+| Extensions | Microsoft.Extensions.DependencyInjection.Abstractions | `10.0.16` |
+| Extensions | Microsoft.Extensions.Http | `10.0.16` |
+| Extensions | Microsoft.Extensions.Logging.Abstractions | `10.0.16` |
+| Testing | xunit.v3.mtp-off | `4.0.4` |
+| Testing | xunit.runner.visualstudio | `4.0.2` |
 | Testing | Microsoft.NET.Test.Sdk | `18.12.0` |
 | Testing | coverlet.collector | `10.1.1` |
 | Testing | ReportGenerator | `5.6.0` |
