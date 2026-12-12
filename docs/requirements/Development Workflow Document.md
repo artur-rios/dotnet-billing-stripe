@@ -146,7 +146,7 @@ and **stop and ask** before opening the pull request.
 
 After approval, push the branch and open a pull request into `develop`. The description references the
 use case and its issue (e.g. `Closes #<issue-number>`). The user-visible change is added to
-`CHANGELOG.md` under `[Unreleased]`. Jenkins runs the `test` and `coverage` checks and the branch
+`CHANGELOG.md` under `[Unreleased]`. Jenkins runs the `coverage` check and the branch
 policy and reports them on the pull request.
 
 ### Step 8 — Human review and merge
